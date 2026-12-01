@@ -1,0 +1,933 @@
+/* ==========================================================================
+   Hero Card, 6 Category KPI Cards, Donut Split, Trend Charts & Skeleton UI
+   ========================================================================== */
+
+@keyframes mataFadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes mataShimmer {
+  0% { background-position: -400px 0; }
+  100% { background-position: 400px 0; }
+}
+
+.mata-stage {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  padding: 22px 24px;
+  margin-top: 18px;
+  box-shadow: var(--shadow-card);
+  transition: transform var(--dur-hover) var(--ease-ui), box-shadow var(--dur-hover) var(--ease-ui);
+  animation: mataFadeInUp 320ms var(--ease-ui) both;
+}
+
+.mata-stage:not(.dash-filter-bar):not(.dropdown-active):hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-card-hover);
+}
+
+.mata-stage.dropdown-active {
+  transform: none !important;
+}
+
+@media (max-width: 767.98px) {
+  .mata-stage {
+    padding: 16px;
+  }
+}
+
+.mata-stage-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding-bottom: 14px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.mata-stage-title {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--ink);
+  letter-spacing: -0.015em;
+  margin: 0;
+}
+
+.mata-stage-sub {
+  font-size: 0.8rem;
+  color: var(--muted);
+  margin: 2px 0 0;
+}
+
+/* Primary Buttons (Gradient Allowed Here) */
+.mata-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 14px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.3;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-strong);
+  background-color: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  text-decoration: none;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+  transition: all var(--dur-hover) var(--ease-ui);
+}
+
+.mata-btn:hover {
+  background-color: var(--surface-muted);
+  border-color: var(--muted);
+  transform: translateY(-1px);
+}
+
+.mata-btn-primary {
+  background: var(--btn-primary-gradient);
+  border-color: transparent;
+  color: var(--on-solid);
+  box-shadow: 0 4px 12px rgba(139, 26, 58, 0.25);
+}
+
+.mata-btn-primary:hover {
+  background: linear-gradient(135deg, #71132E, #8B1A3A);
+  border-color: transparent;
+  color: var(--on-solid);
+  box-shadow: 0 6px 16px rgba(139, 26, 58, 0.34);
+}
+
+.mata-btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+  box-shadow: none;
+  padding: 6px 10px;
+}
+
+.mata-btn-ghost:hover {
+  background: var(--hover-row);
+  border-color: transparent;
+  color: var(--ink);
+  transform: none;
+}
+
+.mata-btn-sm {
+  padding: 6px 12px;
+  font-size: 0.78rem;
+}
+
+/* ==========================================================================
+   Hero Card (Gradient Maroon with Mesh/Circle Decorative Pattern)
+   ========================================================================== */
+
+.dash-hero-grid {
+  display: grid;
+  grid-template-columns: minmax(310px, 1.05fr) minmax(0, 1.45fr);
+  gap: 20px;
+  margin-top: 18px;
+  align-items: stretch;
+}
+
+@media (max-width: 1199.98px) {
+  .dash-hero-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.mata-hero-card {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 26px 28px;
+  border-radius: var(--radius-card);
+  background: var(--hero-gradient);
+  color: var(--on-solid);
+  box-shadow: var(--shadow-hero);
+  transition: transform var(--dur-hover) var(--ease-ui), box-shadow var(--dur-hover) var(--ease-ui);
+}
+
+.mata-hero-card:hover {
+  transform: translateY(-2px);
+}
+
+/* Decorative translucent circles/mesh on hero background */
+.mata-hero-card::before {
+  content: '';
+  position: absolute;
+  top: -70px;
+  right: -60px;
+  width: 240px;
+  height: 240px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.04) 55%, transparent 72%);
+  pointer-events: none;
+}
+
+.mata-hero-card::after {
+  content: '';
+  position: absolute;
+  bottom: -90px;
+  left: -40px;
+  width: 260px;
+  height: 260px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.10) 0%, transparent 68%);
+  pointer-events: none;
+}
+
+.mata-hero-top {
+  position: relative;
+  z-index: 1;
+}
+
+.mata-hero-card .hero-kicker {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: rgba(255, 255, 255, 0.85);
+  margin: 0 0 8px;
+}
+
+.mata-hero-card .hero-number-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.mata-hero-card .hero-number {
+  font-size: clamp(2.65rem, 4.4vw, 3.65rem);
+  font-weight: 800;
+  line-height: 1.02;
+  letter-spacing: -0.03em;
+  color: #FFFFFF;
+}
+
+.mata-hero-card .hero-unit-label {
+  font-size: 1rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.hero-badge-row {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.hero-stat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: var(--radius-pill);
+  font-size: 0.78rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  color: #FFFFFF;
+  backdrop-filter: blur(4px);
+}
+
+.hero-stat-pill.is-ok {
+  background: rgba(13, 148, 136, 0.34);
+  border-color: rgba(45, 212, 191, 0.45);
+}
+
+.hero-stat-pill.is-net {
+  background: rgba(15, 10, 13, 0.28);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.mata-hero-card .hero-equation {
+  position: relative;
+  z-index: 1;
+  margin: 12px 0 0;
+  font-size: 0.8rem;
+  color: rgba(255, 255, 255, 0.86);
+  line-height: 1.5;
+}
+
+.mata-hero-card .hero-equation strong {
+  color: #FFFFFF;
+  font-weight: 700;
+}
+
+.mata-hero-card .hero-finding {
+  position: relative;
+  z-index: 1;
+  margin: 14px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.18);
+  font-size: 0.84rem;
+  color: rgba(255, 255, 255, 0.94);
+  line-height: 1.55;
+}
+
+/* ==========================================================================
+   6 Category KPI Cards Grid (Icon Box + Number + % + Trend Chip + Sparkline)
+   ========================================================================== */
+
+.kpi-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+@media (max-width: 1399.98px) {
+  .kpi-cards-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 575.98px) {
+  .kpi-cards-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.mata-kpi-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 16px 18px;
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-card);
+  text-align: left;
+  cursor: pointer;
+  transition: transform var(--dur-hover) var(--ease-ui), box-shadow var(--dur-hover) var(--ease-ui), border-color var(--dur-hover) var(--ease-ui);
+}
+
+.mata-kpi-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-card-hover);
+  border-color: var(--cat-accent, var(--maroon));
+}
+
+.mata-kpi-card.is-active {
+  border-color: var(--cat-accent, var(--maroon));
+  box-shadow: 0 0 0 2px var(--cat-tint, var(--bad-tint)), var(--shadow-card);
+}
+
+.mata-kpi-card.is-zero {
+  opacity: 0.72;
+}
+
+.mata-kpi-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.mata-kpi-icon-box {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.95rem;
+  background: var(--cat-tint, var(--bad-tint));
+  color: var(--cat-accent, var(--maroon));
+  flex-shrink: 0;
+}
+
+.mata-kpi-label {
+  flex: 1;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.mata-kpi-body {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.mata-kpi-val {
+  font-size: 1.65rem;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.025em;
+}
+
+.mata-kpi-spark {
+  width: 78px;
+  height: 28px;
+  flex-shrink: 0;
+}
+
+.mata-kpi-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+  font-size: 0.72rem;
+}
+
+.mata-kpi-share {
+  font-weight: 600;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.mata-trend-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 0.7rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.mata-trend-chip.is-up {
+  background: var(--accent-rose-tint);
+  color: var(--accent-rose);
+}
+
+.mata-trend-chip.is-down {
+  background: var(--ok-tint);
+  color: var(--ok);
+}
+
+.mata-trend-chip.is-flat {
+  background: var(--surface-muted);
+  color: var(--muted);
+}
+
+/* ==========================================================================
+   "Asal Bad Tiket Menurut Kategori" (Interactive Donut Left + Progress Bars Right)
+   ========================================================================== */
+
+.cat-split-layout {
+  display: grid;
+  grid-template-columns: minmax(250px, 320px) minmax(0, 1fr);
+  gap: 28px;
+  align-items: center;
+}
+
+@media (max-width: 991.98px) {
+  .cat-split-layout {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+}
+
+.cat-donut-wrap {
+  position: relative;
+  width: 240px;
+  height: 240px;
+  margin: 0 auto;
+}
+
+.cat-donut-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  text-align: center;
+  padding: 24px;
+}
+
+.cat-donut-total {
+  font-size: 1.75rem;
+  font-weight: 800;
+  line-height: 1.05;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.025em;
+}
+
+.cat-donut-sub {
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin-top: 4px;
+}
+
+.cat-rank-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cat-rank-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 1.4fr) minmax(120px, 2fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  text-align: left;
+  cursor: pointer;
+  color: var(--ink);
+  transition: transform var(--dur-hover) var(--ease-ui), background-color var(--dur-hover) var(--ease-ui), border-color var(--dur-hover) var(--ease-ui);
+}
+
+#dashboardKpiGrid .cat-rank-row,
+#bdCategoryStage .cat-rank-row,
+#bdTopKipStage .cat-rank-row,
+#kipTop10Card .cat-rank-row,
+#kipCategoryDistCard .cat-rank-row {
+  grid-template-columns: auto minmax(160px, 1.45fr) minmax(90px, 1.4fr) auto;
+}
+
+.cat-rank-row:hover {
+  background: var(--surface);
+  border-color: var(--cat-accent, var(--maroon));
+  transform: translateY(-1px);
+}
+
+.cat-rank-row.is-active {
+  background: var(--cat-tint, var(--bad-tint));
+  border-color: var(--cat-accent, var(--maroon));
+}
+
+.cat-rank-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--cat-accent, var(--maroon));
+  flex-shrink: 0;
+}
+
+.cat-rank-label-col {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.cat-rank-name {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cat-rank-bar-wrap {
+  display: block;
+  width: 100%;
+  height: 8px;
+  background-color: var(--track);
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+}
+
+.cat-rank-bar-fill {
+  display: block;
+  height: 100%;
+  background: var(--cat-accent, var(--maroon));
+  border-radius: var(--radius-pill);
+  transition: width 360ms var(--ease-ui);
+}
+
+.cat-rank-metrics {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 104px;
+}
+
+.cat-rank-count {
+  font-weight: 700;
+  font-size: 0.88rem;
+  color: var(--ink);
+}
+
+.cat-rank-pct {
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 500;
+  min-width: 44px;
+  text-align: right;
+}
+
+@media (max-width: 575.98px) {
+  .cat-rank-row,
+  #dashboardKpiGrid .cat-rank-row,
+  #bdCategoryStage .cat-rank-row,
+  #bdTopKipStage .cat-rank-row,
+  #kipTop10Card .cat-rank-row,
+  #kipCategoryDistCard .cat-rank-row {
+    grid-template-columns: 1fr auto;
+    grid-template-rows: auto auto;
+    gap: 6px 10px;
+  }
+  #dashboardKpiGrid .cat-rank-row,
+  #bdCategoryStage .cat-rank-row,
+  #bdTopKipStage .cat-rank-row,
+  #kipTop10Card .cat-rank-row,
+  #kipCategoryDistCard .cat-rank-row {
+    grid-template-columns: auto 1fr auto;
+  }
+  .cat-rank-bar-wrap {
+    grid-column: 1 / -1;
+    order: 4;
+  }
+}
+
+/* Chart Legend Chips & Containers */
+.dash-inline-key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.dash-key-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.dash-key-swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.dash-key-swatch.is-bad { background: var(--maroon); }
+.dash-key-swatch.is-ok { background: var(--accent-teal); }
+.dash-key-swatch.is-avg { background: var(--chart-avg); }
+.dash-key-swatch.is-compare { background: var(--chart-compare); }
+
+/* Keep Chart Header Actions Aligned on One Row on Desktop */
+.dash-section-head {
+  align-items: center;
+}
+
+.dash-section-actions .form-select,
+.dash-section-actions .form-control {
+  width: auto !important;
+  flex: 0 0 auto;
+}
+
+/* ==========================================================================
+   Analisis Tren Bad tiket — Nav Chips & Uniform Section Title Ribbons (1..3)
+   ========================================================================== */
+
+.trend-nav-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.trend-nav-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 13px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line-strong);
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 0.77rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--dur-hover) var(--ease-ui);
+}
+
+.trend-nav-chip:hover {
+  border-color: var(--maroon);
+  color: var(--ink);
+}
+
+.trend-nav-chip.is-active {
+  background: var(--btn-primary-gradient);
+  border-color: transparent;
+  color: var(--on-solid);
+  box-shadow: 0 3px 10px rgba(139, 26, 58, 0.22);
+}
+
+#dashChartsStage .dash-section,
+#dashAdvancedStage .dash-section,
+#bdCategoryKipStage .dash-section {
+  scroll-margin-top: 82px;
+  padding: 20px 0 24px;
+}
+
+.adv-nav-bar {
+  margin-top: 16px;
+  padding-top: 14px;
+  padding-bottom: 14px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.trend-band-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 13px 18px;
+  margin-bottom: 14px;
+  background: #FBF6F8;
+  border: 1px solid #F0E6E9;
+  border-bottom: 1px solid #F0E6E9;
+  border-radius: var(--radius-md);
+}
+
+:root[data-theme="dark"] .trend-band-head {
+  background: var(--surface-soft);
+  border-color: var(--line);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .trend-band-head {
+    background: var(--surface-soft);
+    border-color: var(--line);
+  }
+}
+
+.trend-band-left {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-width: 0;
+}
+
+.trend-band-num {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--btn-primary-gradient);
+  color: var(--on-solid);
+  font-size: 0.84rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 3px 8px rgba(139, 26, 58, 0.22);
+}
+
+.trend-band-kicker {
+  font-size: 0.65rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--maroon);
+  margin-bottom: 2px;
+}
+
+.dash-freshness-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 11px;
+  border-radius: var(--radius-pill);
+  background: var(--ok-tint);
+  border: 1px solid rgba(13, 148, 136, 0.25);
+  color: var(--ok);
+  font-size: 0.74rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+
+.dash-freshness-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent-teal);
+  flex-shrink: 0;
+}
+
+/* Skeleton Loading Overlay */
+.mata-skeleton {
+  display: block;
+  border-radius: var(--radius-md);
+  background: linear-gradient(90deg, var(--surface-muted) 25%, var(--line) 50%, var(--surface-muted) 75%);
+  background-size: 800px 100%;
+  animation: mataShimmer 1.3s infinite linear;
+}
+
+#dashSkeletonOverlay,
+#bdSkeletonOverlay {
+  display: none;
+}
+
+#page-dashboard[data-loading="true"] #dashSkeletonOverlay,
+#page-breakdown-agent[data-loading="true"] #bdSkeletonOverlay {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  gap: 20px;
+  margin-top: 18px;
+}
+
+#page-dashboard[data-loading="true"] .dash-hero-grid,
+#page-dashboard[data-loading="true"] #dashChartsStage,
+#page-dashboard[data-loading="true"] #dashAgentStage,
+#page-breakdown-agent[data-loading="true"] #breakdownEmptyState,
+#page-breakdown-agent[data-loading="true"] #breakdownResultContainer {
+  display: none !important;
+}
+
+@media (max-width: 991.98px) {
+  #page-dashboard[data-loading="true"] #dashSkeletonOverlay,
+  #page-breakdown-agent[data-loading="true"] #bdSkeletonOverlay {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Per-Unit Monthly Trend Cards Grid (Semua bulan mode) */
+.monthly-unit-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 6px;
+}
+
+.monthly-unit-grid.is-single {
+  grid-template-columns: 1fr;
+}
+
+.monthly-unit-card {
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  padding: 16px 18px 14px;
+  transition: transform var(--dur-hover) var(--ease-ui), box-shadow var(--dur-hover) var(--ease-ui);
+}
+
+.monthly-unit-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-card);
+}
+
+.monthly-unit-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 10px;
+}
+
+.monthly-unit-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.monthly-unit-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.monthly-unit-name {
+  font-size: 0.94rem;
+  font-weight: 800;
+  color: var(--ink);
+  margin: 0;
+  line-height: 1.3;
+  word-break: break-word;
+}
+
+.monthly-unit-sub {
+  font-size: 0.76rem;
+  color: var(--muted);
+  margin: 3px 0 0 18px;
+  line-height: 1.4;
+}
+
+.monthly-unit-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.monthly-unit-total-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.monthly-unit-canvas-wrap {
+  position: relative;
+  height: 205px;
+  width: 100%;
+}
+
+@media (max-width: 900px) {
+  .monthly-unit-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1,0 +1,217 @@
+/* ==========================================================================
+   Compact One-Row Filter Bar, Active Filter Chips & Expandable Drawer
+   ========================================================================== */
+
+.dash-filter-bar.mata-stage {
+  padding: 16px 20px !important;
+  position: relative;
+  z-index: 35;
+}
+
+.dash-filter-compact-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 12px;
+}
+
+.dash-filter-compact-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(150px, 1fr));
+  gap: 10px 12px;
+  flex: 1 1 480px;
+}
+
+.dash-filter-compact-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 991.98px) {
+  .dash-filter-compact-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    flex-basis: 100%;
+  }
+}
+
+@media (max-width: 575.98px) {
+  .dash-filter-compact-fields {
+    grid-template-columns: 1fr;
+  }
+  .dash-filter-compact-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+
+.dash-filter-compact-row .form-label,
+.dash-filter-drawer .form-label {
+  display: block;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin-bottom: 5px;
+}
+
+.dash-filter-compact-row .form-select,
+.dash-filter-compact-row .form-control,
+.dash-filter-drawer .form-select,
+.dash-filter-drawer .form-control {
+  background-color: var(--surface-soft) !important;
+  color: var(--ink) !important;
+  border: 1px solid var(--line-strong) !important;
+  border-radius: var(--radius-md) !important;
+  font-size: 0.8125rem !important;
+  font-weight: 500 !important;
+  min-height: 38px !important;
+  box-shadow: none !important;
+  transition: border-color var(--dur-hover) var(--ease-ui), box-shadow var(--dur-hover) var(--ease-ui);
+}
+
+.dash-filter-compact-row .form-select:focus,
+.dash-filter-compact-row .form-control:focus,
+.dash-filter-drawer .form-select:focus,
+.dash-filter-drawer .form-control:focus {
+  border-color: var(--maroon) !important;
+  box-shadow: 0 0 0 3px var(--bad-tint) !important;
+  background-color: var(--surface) !important;
+}
+
+.dash-filter-meta-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+}
+
+.dash-filter-summary {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.dash-filter-summary strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* Removable Active Filter Chips */
+.mata-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.mata-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line-strong);
+  background: var(--surface-muted);
+  color: var(--ink);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.3;
+  transition: border-color var(--dur-hover) var(--ease-ui), background-color var(--dur-hover) var(--ease-ui);
+}
+
+.mata-chip.is-primary {
+  background: var(--bad-tint);
+  border-color: rgba(139, 26, 58, 0.24);
+  color: var(--maroon);
+}
+
+.mata-chip-label {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.mata-chip.is-primary .mata-chip-label {
+  color: var(--maroon);
+}
+
+.mata-chip-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-pill);
+  border: none;
+  background: rgba(31, 20, 25, 0.08);
+  color: var(--ink);
+  font-size: 0.65rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.mata-chip-remove:hover {
+  background: var(--maroon);
+  color: var(--on-solid);
+}
+
+/* Advanced Filter Drawer */
+.dash-filter-drawer {
+  margin-top: 14px;
+  padding: 16px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.dash-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 991.98px) {
+  .dash-filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 575.98px) {
+  .dash-filter-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.dash-filter-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.btn-adv-filter-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--maroon);
+  color: var(--on-solid);
+  font-size: 0.6875rem;
+  font-weight: 700;
+}

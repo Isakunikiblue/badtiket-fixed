@@ -1,0 +1,547 @@
+/* ==========================================================================
+   Sticky Zebra Tables, Pagination, Modals & Responsive Rules
+   ========================================================================== */
+
+.mata-table-wrap {
+  width: 100%;
+  max-height: 480px;
+  overflow-x: auto;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.mata-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--ink);
+}
+
+.mata-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background-color: var(--surface-muted);
+  color: var(--muted);
+  font-weight: 700;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.055em;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line-strong);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.mata-table thead th.text-end { text-align: right; }
+.mata-table thead th.text-center { text-align: center; }
+
+.mata-table tbody tr:nth-child(even) {
+  background-color: var(--zebra-row);
+}
+
+.mata-table tbody td {
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+  color: var(--ink);
+  transition: background-color 140ms ease;
+}
+
+.mata-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.mata-table tbody tr:hover td {
+  background-color: var(--hover-row);
+}
+
+.mata-table-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--bad-tint);
+  border: 1px solid rgba(139, 26, 58, 0.22);
+  padding: 3px 10px;
+  color: var(--maroon);
+  font-weight: 700;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  border-radius: var(--radius-pill);
+  transition: all 150ms ease;
+}
+
+.mata-table-link:hover {
+  background: var(--maroon);
+  border-color: var(--maroon);
+  color: var(--on-solid);
+}
+
+.mata-badge-ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--ok-tint);
+  color: var(--ok);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.mata-badge-unit {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-muted);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+/* Simple Table Pagination */
+.mata-pagination-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.mata-pagination-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.mata-page-btn {
+  min-width: 30px;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 150ms ease;
+}
+
+.mata-page-btn:hover:not(:disabled) {
+  border-color: var(--maroon);
+  color: var(--maroon);
+}
+
+.mata-page-btn.is-active {
+  background: var(--btn-primary-gradient);
+  border-color: transparent;
+  color: var(--on-solid);
+}
+
+.mata-page-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.mata-page-size-select {
+  height: 30px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-strong);
+  background: var(--surface-soft);
+  color: var(--ink);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+/* Modal Fullscreen Table Fill (Eliminate Blank Space Below Short Table Cap) */
+#agentDetailModal .mata-modal-content {
+  border-radius: 0 !important;
+  border: none !important;
+}
+
+#agentDetailModal .modal-body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+
+#agentDetailModal #modalColumnToggle {
+  flex: 0 0 auto;
+}
+
+#agentDetailModal .mata-table-wrap {
+  flex: 1 1 auto;
+  max-height: none !important;
+  height: auto !important;
+  min-height: 0;
+  border: none;
+  border-radius: 0;
+}
+
+/* Modals & Admin Controls Dark Mode Contrast */
+.mata-modal-content {
+  border-radius: var(--radius-card) !important;
+  border: 1px solid var(--line) !important;
+  background: var(--surface) !important;
+  color: var(--ink) !important;
+  box-shadow: var(--shadow-card-hover) !important;
+}
+
+.mata-modal-header,
+.mata-modal-footer {
+  border-color: var(--line) !important;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+  }
+  :root:not([data-theme="light"]) .modal-content {
+    background-color: var(--surface) !important;
+    color: var(--ink) !important;
+    border-color: var(--line) !important;
+  }
+  :root:not([data-theme="light"]) .btn-close {
+    filter: invert(1) grayscale(100%) brightness(200%);
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+:root[data-theme="dark"] .modal-content {
+  background-color: var(--surface) !important;
+  color: var(--ink) !important;
+  border-color: var(--line) !important;
+}
+
+:root[data-theme="dark"] .btn-close {
+  filter: invert(1) grayscale(100%) brightness(200%);
+}
+
+#page-breakdown-kip .form-select,
+#page-breakdown-kip .form-control,
+#page-compare-range .form-select,
+#page-compare-range .form-control {
+  background-color: var(--surface-soft) !important;
+  color: var(--ink) !important;
+  border: 1px solid var(--line-strong) !important;
+  border-radius: var(--radius-md) !important;
+}
+
+#page-breakdown-kip .form-label,
+#page-compare-range .form-label {
+  color: var(--muted) !important;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin-bottom: 5px;
+}
+
+.form-control::placeholder {
+  color: var(--muted) !important;
+  opacity: 0.78;
+}
+
+/* ==========================================================================
+   Daftar Agent Rich Stage: Summary Cards, 10-Col Table, Composition Tooltip
+   ========================================================================== */
+
+.agent-progress-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 16px;
+  margin-bottom: 12px;
+}
+
+.agent-progress-title {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.agent-progress-note {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.agent-status-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+@media (max-width: 991.98px) {
+  .agent-status-cards {
+    grid-template-columns: 1fr;
+  }
+}
+
+.agent-status-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line);
+  background: var(--surface-soft);
+  text-align: left;
+  cursor: pointer;
+  transition: transform var(--dur-hover) var(--ease-ui), border-color var(--dur-hover) var(--ease-ui), box-shadow var(--dur-hover) var(--ease-ui);
+}
+
+.agent-status-card:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-card);
+}
+
+.agent-status-card.is-improve {
+  background: rgba(13, 148, 136, 0.08);
+  border-color: rgba(13, 148, 136, 0.25);
+}
+
+.agent-status-card.is-not-improve {
+  background: rgba(225, 29, 72, 0.07);
+  border-color: rgba(225, 29, 72, 0.22);
+}
+
+.agent-status-card.is-nodata {
+  background: var(--surface-muted);
+  border-color: var(--line-strong);
+}
+
+.agent-status-card.is-selected {
+  box-shadow: 0 0 0 2px var(--maroon);
+}
+
+.agent-status-card-num {
+  font-size: 1.55rem;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  min-width: 44px;
+}
+
+.agent-status-card.is-improve .agent-status-card-num { color: var(--ok); }
+.agent-status-card.is-not-improve .agent-status-card-num { color: var(--maroon); }
+.agent-status-card.is-nodata .agent-status-card-num { color: var(--muted); }
+
+.agent-status-card-title {
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.agent-status-card.is-improve .agent-status-card-title { color: var(--ok); }
+.agent-status-card.is-not-improve .agent-status-card-title { color: var(--maroon); }
+.agent-status-card.is-nodata .agent-status-card-title { color: var(--ink); }
+
+.agent-status-card-sub {
+  font-size: 0.72rem;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.agent-cat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--cat-tint, var(--surface-muted));
+  color: var(--cat-accent, var(--ink));
+  font-size: 0.73rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.agent-cat-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--cat-accent, var(--maroon));
+  flex-shrink: 0;
+}
+
+.agent-cat-extra {
+  font-size: 0.68rem;
+  font-weight: 700;
+  opacity: 0.82;
+}
+
+.agent-comp-cell {
+  min-width: 112px;
+  cursor: pointer;
+}
+
+.agent-comp-track {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  overflow: hidden;
+}
+
+.agent-comp-fill {
+  display: flex;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+  min-width: 4px;
+}
+
+.agent-comp-net {
+  height: 100%;
+  background: var(--maroon);
+}
+
+.agent-comp-sgh {
+  height: 100%;
+  background: var(--accent-teal);
+}
+
+.agent-status-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 0.73rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.agent-status-pill.is-improve {
+  background: var(--ok-tint);
+  color: var(--ok);
+}
+
+.agent-status-pill.is-not-improve {
+  background: var(--accent-rose-tint);
+  color: var(--maroon);
+}
+
+.agent-status-pill.is-nodata {
+  background: var(--surface-muted);
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+
+.agent-th-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+
+.agent-th-sort:hover {
+  color: var(--maroon);
+}
+
+.agent-comp-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin-top: 10px;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.agent-comp-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.agent-comp-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  display: inline-block;
+}
+
+.agent-comp-swatch.is-net { background: var(--maroon); }
+.agent-comp-swatch.is-sgh { background: var(--accent-teal); }
+
+/* Floating Composition Tooltip (Dark Slate matching mockup) */
+#agentCompTooltip {
+  position: fixed;
+  z-index: 1060;
+  display: none;
+  pointer-events: none;
+  min-width: 225px;
+  padding: 10px 13px;
+  border-radius: 10px;
+  background: #0F172A;
+  color: #F8FAFC;
+  font-size: 0.76rem;
+  line-height: 1.5;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
+}
+
+.act-tip-title {
+  font-weight: 700;
+  color: #FFFFFF;
+  margin-bottom: 4px;
+}
+
+.act-tip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.act-tip-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.act-tip-dot.is-net { background: #E11D48; }
+.act-tip-dot.is-sgh { background: #0D9488; }
+
+.act-tip-sep {
+  height: 1px;
+  background: rgba(248, 250, 252, 0.14);
+  margin: 6px 0;
+}
+
+.act-tip-foot {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}

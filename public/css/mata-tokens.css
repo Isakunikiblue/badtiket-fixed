@@ -1,0 +1,357 @@
+/* ==========================================================================
+   MATA Design Tokens — Single Source of Truth (Colors, Radius, Shadows, Fonts)
+   ========================================================================== */
+
+@font-face {
+  font-family: 'Poppins';
+  font-style: normal;
+  font-weight: 300;
+  font-display: swap;
+  src: url('/webfonts/poppins/poppins-v24-latin-300.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Poppins';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/webfonts/poppins/poppins-v24-latin-400.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Poppins';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/webfonts/poppins/poppins-v24-latin-500.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Poppins';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/webfonts/poppins/poppins-v24-latin-600.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Poppins';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/webfonts/poppins/poppins-v24-latin-700.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Poppins';
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url('/webfonts/poppins/poppins-v24-latin-800.woff2') format('woff2');
+}
+
+:root {
+  /* Brand Maroon & Allowed Gradients (Hero, Primary Button, Active Sidebar) */
+  --maroon: #8B1A3A;
+  --maroon-deep: #5C0F28;
+  --maroon-mid: #A31D45;
+  --maroon-bright: #D6336C;
+  --maroon-hover: #71132E;
+  --hero-gradient: linear-gradient(135deg, #5C0F28, #A31D45, #D6336C);
+  --btn-primary-gradient: linear-gradient(135deg, #8B1A3A, #A31D45);
+  --sidebar-active-gradient: linear-gradient(90deg, rgba(139, 26, 58, 0.14), rgba(163, 29, 69, 0.03));
+
+  /* Light Surfaces & Borders */
+  --bg: #FAF7F8;
+  --surface: #FFFFFF;
+  --surface-soft: #FDFBFC;
+  --surface-muted: #F6F0F2;
+  --line: #F0E6E9;
+  --line-strong: #E4D5DA;
+  --glass-bg: rgba(255, 255, 255, 0.86);
+
+  /* Typography & Ink */
+  --ink: #1F1419;
+  --guide-body: #4A3A41;
+  --muted: #7A6B72;
+  --on-solid: #FFFFFF;
+
+  /* Category & Unit Accent Palette */
+  --accent-rose: #E11D48;
+  --accent-rose-tint: rgba(225, 29, 72, 0.10);
+  --accent-amber: #D97706;
+  --accent-amber-fill: #F59E0B;
+  --accent-amber-tint: rgba(245, 158, 11, 0.12);
+  --accent-teal: #0D9488;
+  --accent-teal-tint: rgba(13, 148, 136, 0.10);
+  --accent-indigo: #6366F1;
+  --accent-indigo-tint: rgba(99, 102, 241, 0.10);
+  --accent-sky: #0284C7;
+  --accent-sky-fill: #0EA5E9;
+  --accent-sky-tint: rgba(14, 165, 233, 0.11);
+  --accent-violet: #8B5CF6;
+  --accent-violet-tint: rgba(139, 92, 246, 0.11);
+  --accent-pink: #EC4899;
+  --accent-pink-tint: rgba(236, 72, 153, 0.10);
+  --accent-slate: #64748B;
+  --accent-slate-tint: rgba(100, 116, 139, 0.11);
+  --accent-lime: #84CC16;
+  --accent-lime-text: #4D7C0F;
+  --accent-lime-tint: rgba(132, 204, 22, 0.14);
+
+  /* Semantic Status Tokens (Aligned with Existing MATA Views) */
+  --bad: #8B1A3A;
+  --bad-solid: #8B1A3A;
+  --bad-hover: #71132E;
+  --bad-tint: rgba(139, 26, 58, 0.09);
+  --ok: #0F766E;
+  --kip-ok: #15803D;
+  --ok-fill: #0D9488;
+  --ok-tint: rgba(13, 148, 136, 0.11);
+  --surface-filter: #FCF7F9;
+  --surface-table-head: #F6EEF1;
+  --track: rgba(31, 20, 25, 0.07);
+  --hover-row: rgba(139, 26, 58, 0.03);
+  --zebra-row: rgba(31, 20, 25, 0.018);
+  --chart-grid: rgba(31, 20, 25, 0.07);
+  --chart-avg: #7A6B72;
+  --chart-compare: #B9A9B0;
+
+  /* Period Comparison Status & Band Tokens */
+  --surface-band: #FBF6F8;
+  --cmp-down-bg: #E8F7EE;
+  --cmp-down-fg: #15803D;
+  --cmp-up-bg: #FDECEF;
+  --cmp-up-fg: #BE123C;
+  --cmp-flat-bg: #F1ECEE;
+  --cmp-flat-fg: #6B5B63;
+  --cmp-req-star: #BE123C;
+  --cmp-empty-border: #C9A9B4;
+  --cmp-disabled-bg: #E6D9DE;
+  --cmp-disabled-fg: #9A8A92;
+
+  /* Geometry & Elevation */
+  --font-sans: 'Plus Jakarta Sans', 'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --radius-card: 16px;
+  --radius-lg: 16px;
+  --radius-md: 10px;
+  --radius-sm: 8px;
+  --radius-pill: 9999px;
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(139, 26, 58, 0.06);
+  --shadow-card-hover: 0 4px 10px rgba(0, 0, 0, 0.06), 0 14px 32px rgba(139, 26, 58, 0.11);
+  --shadow-hero: 0 10px 30px rgba(92, 15, 40, 0.24), 0 2px 6px rgba(0, 0, 0, 0.08);
+  --shadow-header: 0 1px 0 var(--line), 0 4px 18px rgba(31, 20, 25, 0.04);
+
+  /* Login Tokens */
+  --login-card-shadow: 0 2px 4px rgba(0, 0, 0, 0.04), 0 30px 70px rgba(139, 26, 58, 0.16);
+  --login-panel-grad: linear-gradient(145deg, #5C0F28 0%, #A31D45 55%, #D6336C 100%);
+  --login-btn-grad: linear-gradient(135deg, #8B1A3A 0%, #C42A5C 100%);
+  --login-btn-shadow: 0 10px 24px rgba(139, 26, 58, 0.28);
+  --login-input-bg: #FCF9FA;
+  --login-input-border: #E6D9DE;
+  --login-input-focus: #A31D45;
+  --login-focus-ring: 0 0 0 3px rgba(163, 29, 69, 0.18);
+  --login-label: #3A2A31;
+  --login-placeholder: #8A7B83;
+  --login-err-bg: #FDECEF;
+  --login-err-fg: #BE123C;
+  --login-err-border: #F5B7C4;
+  --login-info-bg: #FBF1F4;
+  --login-info-fg: #5C0F28;
+  --login-info-border: #E6C8D3;
+
+  /* Motion */
+  --ease-ui: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --dur-hover: 200ms;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --maroon: #F0628C;
+    --maroon-bright: #FB7185;
+    --maroon-hover: #E11D48;
+    --hero-gradient: linear-gradient(135deg, #4A0B20, #8B1A3A, #C8285B);
+    --btn-primary-gradient: linear-gradient(135deg, #9E1F46, #C8285B);
+    --sidebar-active-gradient: linear-gradient(90deg, rgba(240, 98, 140, 0.20), rgba(214, 51, 108, 0.04));
+
+    --bg: #0F0A0D;
+    --surface: #1A1216;
+    --surface-soft: #21171C;
+    --surface-muted: #261A20;
+    --line: #2F2027;
+    --line-strong: #412C36;
+    --glass-bg: rgba(26, 18, 22, 0.88);
+
+    --ink: #F7EFF2;
+    --guide-body: #DFD2D8;
+    --muted: #B6A4AD;
+    --on-solid: #FFFFFF;
+
+    --accent-rose: #FB7185;
+    --accent-rose-tint: rgba(251, 113, 133, 0.16);
+    --accent-amber: #FBBF24;
+    --accent-amber-fill: #F59E0B;
+    --accent-amber-tint: rgba(245, 158, 11, 0.18);
+    --accent-teal: #2DD4BF;
+    --accent-teal-tint: rgba(45, 212, 191, 0.16);
+    --accent-indigo: #818CF8;
+    --accent-indigo-tint: rgba(129, 140, 248, 0.18);
+    --accent-sky: #38BDF8;
+    --accent-sky-fill: #0EA5E9;
+    --accent-sky-tint: rgba(56, 189, 248, 0.16);
+    --accent-violet: #A78BFA;
+    --accent-violet-tint: rgba(167, 139, 250, 0.18);
+    --accent-pink: #F472B6;
+    --accent-pink-tint: rgba(244, 114, 182, 0.18);
+    --accent-slate: #94A3B8;
+    --accent-slate-tint: rgba(148, 163, 184, 0.18);
+    --accent-lime: #A3E635;
+    --accent-lime-text: #BEF264;
+    --accent-lime-tint: rgba(163, 230, 53, 0.18);
+
+    --bad: #F0628C;
+    --bad-solid: #D6336C;
+    --bad-hover: #E11D48;
+    --bad-tint: rgba(240, 98, 140, 0.16);
+    --ok: #2DD4BF;
+    --kip-ok: #4ADE80;
+    --ok-fill: #14B8A6;
+    --ok-tint: rgba(45, 212, 191, 0.16);
+    --surface-filter: #21171C;
+    --surface-table-head: #261A20;
+    --track: rgba(247, 239, 242, 0.11);
+    --hover-row: rgba(240, 98, 140, 0.08);
+    --zebra-row: rgba(255, 255, 255, 0.02);
+    --chart-grid: rgba(247, 239, 242, 0.08);
+    --chart-avg: #B6A4AD;
+    --chart-compare: #6E5C65;
+    --surface-band: #21171C;
+    --cmp-down-bg: rgba(34, 197, 94, 0.16);
+    --cmp-down-fg: #4ADE80;
+    --cmp-up-bg: rgba(251, 113, 133, 0.18);
+    --cmp-up-fg: #FB7185;
+    --cmp-flat-bg: rgba(182, 164, 173, 0.14);
+    --cmp-flat-fg: #D1C4CB;
+    --cmp-req-star: #FB7185;
+    --cmp-empty-border: #5E404C;
+    --cmp-disabled-bg: #2B1E24;
+    --cmp-disabled-fg: #87737C;
+
+    --shadow-card: 0 2px 6px rgba(0, 0, 0, 0.35), 0 0 24px rgba(214, 51, 108, 0.08);
+    --shadow-card-hover: 0 8px 20px rgba(0, 0, 0, 0.45), 0 0 28px rgba(214, 51, 108, 0.16);
+    --shadow-hero: 0 12px 34px rgba(0, 0, 0, 0.50), 0 0 32px rgba(214, 51, 108, 0.24);
+    --shadow-header: 0 1px 0 var(--line), 0 4px 20px rgba(0, 0, 0, 0.35);
+
+    --login-card-shadow: 0 4px 12px rgba(0, 0, 0, 0.48), 0 0 44px rgba(214, 51, 108, 0.16);
+    --login-panel-grad: linear-gradient(145deg, #4A0B20 0%, #8B1A3A 56%, #C8285B 100%);
+    --login-btn-grad: linear-gradient(135deg, #9E1F46 0%, #D6336C 100%);
+    --login-btn-shadow: 0 10px 24px rgba(214, 51, 108, 0.28);
+    --login-input-bg: #231A1F;
+    --login-input-border: #3F2C35;
+    --login-input-focus: #F0628C;
+    --login-focus-ring: 0 0 0 3px rgba(240, 98, 140, 0.22);
+    --login-label: #EADFE4;
+    --login-placeholder: #9B8891;
+    --login-err-bg: rgba(251, 113, 133, 0.15);
+    --login-err-fg: #FDA4AF;
+    --login-err-border: rgba(251, 113, 133, 0.36);
+    --login-info-bg: rgba(240, 98, 140, 0.14);
+    --login-info-fg: #FBCFE8;
+    --login-info-border: rgba(240, 98, 140, 0.32);
+  }
+}
+
+:root[data-theme="dark"] {
+  --maroon: #F0628C;
+  --maroon-bright: #FB7185;
+  --maroon-hover: #E11D48;
+  --hero-gradient: linear-gradient(135deg, #4A0B20, #8B1A3A, #C8285B);
+  --btn-primary-gradient: linear-gradient(135deg, #9E1F46, #C8285B);
+  --sidebar-active-gradient: linear-gradient(90deg, rgba(240, 98, 140, 0.20), rgba(214, 51, 108, 0.04));
+
+  --bg: #0F0A0D;
+  --surface: #1A1216;
+  --surface-soft: #21171C;
+  --surface-muted: #261A20;
+  --line: #2F2027;
+  --line-strong: #412C36;
+  --glass-bg: rgba(26, 18, 22, 0.88);
+
+  --ink: #F7EFF2;
+  --guide-body: #DFD2D8;
+  --muted: #B6A4AD;
+  --on-solid: #FFFFFF;
+
+  --accent-rose: #FB7185;
+  --accent-rose-tint: rgba(251, 113, 133, 0.16);
+  --accent-amber: #FBBF24;
+  --accent-amber-fill: #F59E0B;
+  --accent-amber-tint: rgba(245, 158, 11, 0.18);
+  --accent-teal: #2DD4BF;
+  --accent-teal-tint: rgba(45, 212, 191, 0.16);
+  --accent-indigo: #818CF8;
+  --accent-indigo-tint: rgba(129, 140, 248, 0.18);
+  --accent-sky: #38BDF8;
+  --accent-sky-fill: #0EA5E9;
+  --accent-sky-tint: rgba(56, 189, 248, 0.16);
+  --accent-violet: #A78BFA;
+  --accent-violet-tint: rgba(167, 139, 250, 0.18);
+  --accent-pink: #F472B6;
+  --accent-pink-tint: rgba(244, 114, 182, 0.18);
+  --accent-slate: #94A3B8;
+  --accent-slate-tint: rgba(148, 163, 184, 0.18);
+  --accent-lime: #A3E635;
+  --accent-lime-text: #BEF264;
+  --accent-lime-tint: rgba(163, 230, 53, 0.18);
+
+  --bad: #F0628C;
+  --bad-solid: #D6336C;
+  --bad-hover: #E11D48;
+  --bad-tint: rgba(240, 98, 140, 0.16);
+  --ok: #2DD4BF;
+  --kip-ok: #4ADE80;
+  --ok-fill: #14B8A6;
+  --ok-tint: rgba(45, 212, 191, 0.16);
+  --surface-filter: #21171C;
+  --surface-table-head: #261A20;
+  --track: rgba(247, 239, 242, 0.11);
+  --hover-row: rgba(240, 98, 140, 0.08);
+  --zebra-row: rgba(255, 255, 255, 0.02);
+  --chart-grid: rgba(247, 239, 242, 0.08);
+  --chart-avg: #B6A4AD;
+  --chart-compare: #6E5C65;
+  --surface-band: #21171C;
+  --cmp-down-bg: rgba(34, 197, 94, 0.16);
+  --cmp-down-fg: #4ADE80;
+  --cmp-up-bg: rgba(251, 113, 133, 0.18);
+  --cmp-up-fg: #FB7185;
+  --cmp-flat-bg: rgba(182, 164, 173, 0.14);
+  --cmp-flat-fg: #D1C4CB;
+  --cmp-req-star: #FB7185;
+  --cmp-empty-border: #5E404C;
+  --cmp-disabled-bg: #2B1E24;
+  --cmp-disabled-fg: #87737C;
+
+  --shadow-card: 0 2px 6px rgba(0, 0, 0, 0.35), 0 0 24px rgba(214, 51, 108, 0.08);
+  --shadow-card-hover: 0 8px 20px rgba(0, 0, 0, 0.45), 0 0 28px rgba(214, 51, 108, 0.16);
+  --shadow-hero: 0 12px 34px rgba(0, 0, 0, 0.50), 0 0 32px rgba(214, 51, 108, 0.24);
+  --shadow-header: 0 1px 0 var(--line), 0 4px 20px rgba(0, 0, 0, 0.35);
+
+  --login-card-shadow: 0 4px 12px rgba(0, 0, 0, 0.48), 0 0 44px rgba(214, 51, 108, 0.16);
+  --login-panel-grad: linear-gradient(145deg, #4A0B20 0%, #8B1A3A 56%, #C8285B 100%);
+  --login-btn-grad: linear-gradient(135deg, #9E1F46 0%, #D6336C 100%);
+  --login-btn-shadow: 0 10px 24px rgba(214, 51, 108, 0.28);
+  --login-input-bg: #231A1F;
+  --login-input-border: #3F2C35;
+  --login-input-focus: #F0628C;
+  --login-focus-ring: 0 0 0 3px rgba(240, 98, 140, 0.22);
+  --login-label: #EADFE4;
+  --login-placeholder: #9B8891;
+  --login-err-bg: rgba(251, 113, 133, 0.15);
+  --login-err-fg: #FDA4AF;
+  --login-err-border: rgba(251, 113, 133, 0.36);
+  --login-info-bg: rgba(240, 98, 140, 0.14);
+  --login-info-fg: #FBCFE8;
+  --login-info-border: rgba(240, 98, 140, 0.32);
+}
