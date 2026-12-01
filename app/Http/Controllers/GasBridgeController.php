@@ -909,10 +909,24 @@ class GasBridgeController extends Controller
         }
         $totalToday = $todayFixed + $todayMobile;
 
-        // 2. Cut-off MTD (rentang tanggal tertinggi di bulan berjalan pada dataset Fixed)
+        // 2. Cut-off MTD (rentang tanggal tertinggi di bulan berjalan; fallback ke bulan terakhir terisi bila awal bulan kosong)
+        $targetMtdPool = !empty($fixed) ? $fixed : $all;
+        $monthsInDataset = [];
+        foreach ($targetMtdPool as $r) {
+            $m = strtoupper(trim($r[1] ?? ''));
+            if ($m !== '' && !in_array($m, $monthsInDataset, true)) {
+                $monthsInDataset[] = $m;
+            }
+        }
+
         $currMonth = $todayMonth;
         $prevMonth = $todayMonthNum > 1 ? $monthNames[$todayMonthNum - 1] : 'DESEMBER';
-        $targetMtdPool = !empty($fixed) ? $fixed : $all;
+        usort($monthsInDataset, fn($a, $b) => array_search($a, $monthNames, true) <=> array_search($b, $monthNames, true));
+        if (!in_array($currMonth, $monthsInDataset, true) && !empty($monthsInDataset)) {
+            $currMonth = $monthsInDataset[count($monthsInDataset) - 1];
+            $currPos = array_search($currMonth, $monthNames, true);
+            $prevMonth = ($currPos !== false && $currPos > 1) ? $monthNames[$currPos - 1] : (count($monthsInDataset) > 1 ? $monthsInDataset[count($monthsInDataset) - 2] : '');
+        }
 
         $maxDay = 0;
         foreach ($targetMtdPool as $r) {
@@ -940,13 +954,15 @@ class GasBridgeController extends Controller
         $currCount = count($currMtd);
         $prevCount = count($prevMtd);
         $diff = $currCount - $prevCount;
-        $pct = $prevCount > 0 ? round(($diff / $prevCount) * 100, 1) : 0;
+        $pct = $prevCount > 0 ? (int) round(($diff / $prevCount) * 100) : 0;
         $trendIcon = $diff < 0 ? '🟢' : ($diff > 0 ? '🔴' : '🟡');
         $trendStatus = $diff < 0 ? 'TURUN' : ($diff > 0 ? 'NAIK' : 'STABIL');
         $sign = $diff > 0 ? '+' : '';
+        $currYear = trim((string) ($currMtd[0][2] ?? '')) ?: $todayYear;
 
         $cShort = ucfirst(strtolower(substr($currMonth, 0, 3)));
         $pShort = ucfirst(strtolower(substr($prevMonth, 0, 3)));
+        $escTg = fn($s) => htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8');
 
         // Kategori breakdown
         $catsCurr = [];
@@ -967,24 +983,29 @@ class GasBridgeController extends Controller
         foreach ($topCats as $cName => $cVal) {
             $pVal = $catsPrev[$cName] ?? 0;
             $dVal = $cVal - $pVal;
-            $cPct = $pVal > 0 ? round(($dVal / $pVal) * 100) : ($cVal > 0 ? 100 : 0);
+            $cPct = $pVal > 0 ? (int) round(($dVal / $pVal) * 100) : ($cVal > 0 ? 100 : 0);
             $sVal = $dVal > 0 ? "+$dVal" : "$dVal";
             $sPct = $dVal > 0 ? "+$cPct" : "$cPct";
             $cIcon = $dVal < 0 ? '🟢 Turun' : ($dVal > 0 ? '🔴 Naik' : '➖ Stabil');
-            $catText .= "{$i}. <b>{$cName}</b>\n   • {$cShort}: <b>{$cVal}</b> vs {$pShort}: <b>{$pVal}</b> [{$cIcon} {$sPct}% ({$sVal})]\n";
+            $catText .= "{$i}. <b>{$escTg($cName)}</b>\n   • {$cShort}: <b>{$cVal}</b> vs {$pShort}: <b>{$pVal}</b> [{$cIcon} {$sPct}% ({$sVal})]\n";
             $i++;
         }
 
-        // Unit breakdown
+        // Unit breakdown (hanya unit resmi)
+        $allowedUnits = ['CC SEMARANG', 'CC BANDUNG', 'ECARE SEMARANG', 'ECARE BANDUNG'];
         $unitsCurr = [];
         $unitsPrev = [];
         foreach ($currMtd as $r) {
-            $u = trim($r[9] ?? '');
-            if ($u) $unitsCurr[$u] = ($unitsCurr[$u] ?? 0) + 1;
+            $u = strtoupper(trim($r[9] ?? ''));
+            if (in_array($u, $allowedUnits, true)) {
+                $unitsCurr[$u] = ($unitsCurr[$u] ?? 0) + 1;
+            }
         }
         foreach ($prevMtd as $r) {
-            $u = trim($r[9] ?? '');
-            if ($u) $unitsPrev[$u] = ($unitsPrev[$u] ?? 0) + 1;
+            $u = strtoupper(trim($r[9] ?? ''));
+            if (in_array($u, $allowedUnits, true)) {
+                $unitsPrev[$u] = ($unitsPrev[$u] ?? 0) + 1;
+            }
         }
         arsort($unitsCurr);
         $topUnits = array_slice($unitsCurr, 0, 5, true);
@@ -993,37 +1014,31 @@ class GasBridgeController extends Controller
         foreach ($topUnits as $uName => $cVal) {
             $pVal = $unitsPrev[$uName] ?? 0;
             $dVal = $cVal - $pVal;
-            $uPct = $pVal > 0 ? round(($dVal / $pVal) * 100) : ($cVal > 0 ? 100 : 0);
+            $uPct = $pVal > 0 ? (int) round(($dVal / $pVal) * 100) : ($cVal > 0 ? 100 : 0);
             $sVal = $dVal > 0 ? "+$dVal" : "$dVal";
             $sPct = $dVal > 0 ? "+$uPct" : "$uPct";
             $uIcon = $dVal < 0 ? '🟢 Turun' : ($dVal > 0 ? '🔴 Naik' : '➖ Stabil');
-            $unitText .= "• <b>{$uName}</b>: {$cShort} <b>{$cVal}</b> vs {$pShort} <b>{$pVal}</b> [{$uIcon} {$sPct}% ({$sVal})]\n";
+            $unitText .= "• <b>{$escTg($uName)}</b>: {$cShort} <b>{$cVal}</b> vs {$pShort} <b>{$pVal}</b> [{$uIcon} {$sPct}% ({$sVal})]\n";
         }
 
         $dateStr = $now->translatedFormat('l, d F Y') . ' | ' . $now->format('H:i') . ' WIB';
 
-        $msg = "🔔 <b>LAPORAN HARIAN & PERIOD COMPARISON MATA</b>\n";
-        $msg .= "📅 <b>Tanggal Cek:</b> {$dateStr}\n\n";
+        $msg = "<b>LAPORAN HARIAN &amp; PERIOD COMPARISON MATA</b>\n";
+        $msg .= "📅 Tanggal Cek: {$dateStr}\n\n";
 
-        $msg .= "━━━━━━━━━━━━━━━━━━━━━━━━\n";
-        $msg .= "📍 <b>1. STATUS INPUTAN HARI INI ({$todayDay} {$todayMonth})</b>\n";
-        $msg .= "━━━━━━━━━━━━━━━━━━━━━━━━\n";
         if ($totalToday > 0) {
-            $msg .= "✅ <b>Ditemukan {$totalToday} Inputan Tiket Baru Hari Ini!</b>\n";
-            $msg .= "• Fixed  : <b>{$todayFixed}</b> tiket\n";
-            $msg .= "• Mobile : <b>{$todayMobile}</b> tiket\n\n";
+            $msg .= "✅ <b>1. Ditemukan {$totalToday} inputan tiket baru hari ini ({$todayDay} {$todayMonth}).</b>\n";
+            $msg .= "• Fixed: <b>{$todayFixed}</b> tiket · Mobile: <b>{$todayMobile}</b> tiket\n\n";
         } else {
-            $msg .= "⚠️ <i>Belum ada inputan baru untuk hari ini.</i>\n";
-            $msg .= "<i>(Cut-off data inputan terakhir per tanggal {$maxDay} {$currMonth} 2026)</i>\n\n";
+            $msg .= "⚠️ <b>1. Belum ada inputan baru untuk hari ini.</b>\n";
+            $msg .= "(Cut-off data inputan terakhir per tanggal {$maxDay} {$currMonth} {$currYear})\n\n";
         }
 
-        $msg .= "━━━━━━━━━━━━━━━━━━━━━━━━\n";
         $msg .= "📈 <b>2. PERIOD COMPARISON (MTD MoM)</b>\n";
-        $msg .= "<b>Rentang Cut-Off: 1–{$maxDay} {$currMonth} vs 1–{$maxDay} {$prevMonth} 2026</b>\n";
-        $msg .= "━━━━━━━━━━━━━━━━━━━━━━━━\n";
-        $msg .= "• MTD Bulan Ini ({$currMonth})  : <b>{$currCount} Tiket</b>\n";
-        $msg .= "• MTD Bulan Lalu ({$prevMonth}) : <b>{$prevCount} Tiket</b>\n";
-        $msg .= "• Tren Evaluasi        : {$trendIcon} <b>{$trendStatus} {$sign}{$pct}% ({$sign}{$diff} Tiket)</b>\n\n";
+        $msg .= "Rentang Cut-Off: 1–{$maxDay} {$currMonth} vs 1–{$maxDay} {$prevMonth} {$currYear}\n\n";
+        $msg .= "• MTD Bulan Ini ({$currMonth}): <b>{$currCount} Tiket</b>\n";
+        $msg .= "• MTD Bulan Lalu ({$prevMonth}): <b>{$prevCount} Tiket</b>\n";
+        $msg .= "• Tren Evaluasi: {$trendIcon} <b>{$trendStatus} {$sign}{$pct}% ({$sign}{$diff} Tiket)</b>\n\n";
 
         if ($catText) {
             $msg .= "📌 <b>Perbandingan Top Kategori Bad Ticket:</b>\n{$catText}\n";

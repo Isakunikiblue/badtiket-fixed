@@ -864,9 +864,14 @@ function generateTelegramMtdReport() {
   let currMonth = todayMonthName;
   let prevMonth = today.getMonth() > 0 ? monthNames[today.getMonth() - 1] : 'DESEMBER';
   
+  monthsInDataset.sort(function(a, b) {
+    return monthNames.indexOf(a) - monthNames.indexOf(b);
+  });
+
   if (!monthSet.has(currMonth) && monthsInDataset.length > 0) {
     currMonth = monthsInDataset[monthsInDataset.length - 1];
-    prevMonth = monthsInDataset.length > 1 ? monthsInDataset[monthsInDataset.length - 2] : '';
+    const currPos = monthNames.indexOf(currMonth);
+    prevMonth = currPos > 0 ? monthNames[currPos - 1] : (monthsInDataset.length > 1 ? monthsInDataset[monthsInDataset.length - 2] : '');
   }
   
   // Cari cut-off tanggal tertinggi pada currMonth (utamakan dataset Fixed)
@@ -937,45 +942,46 @@ function generateTelegramMtdReport() {
     return catCurr[b] - catCurr[a];
   }).slice(0, 5);
   
-  // Unit Comparison
+  const currYear = (currMtdRecords[0] && String(currMtdRecords[0][2] || '').trim()) || todayYear;
+  const ALLOWED_TELEGRAM_UNITS = ['CC SEMARANG', 'CC BANDUNG', 'ECARE SEMARANG', 'ECARE BANDUNG'];
+
+  // Unit Comparison (only canonical units)
   const unitCurr = {};
   const unitPrev = {};
   currMtdRecords.forEach(function(r) {
-    const u = String(r[9] || '').trim();
-    if (u) unitCurr[u] = (unitCurr[u] || 0) + 1;
+    const u = String(r[9] || '').trim().toUpperCase();
+    if (ALLOWED_TELEGRAM_UNITS.indexOf(u) !== -1) unitCurr[u] = (unitCurr[u] || 0) + 1;
   });
   prevMtdRecords.forEach(function(r) {
-    const u = String(r[9] || '').trim();
-    if (u) unitPrev[u] = (unitPrev[u] || 0) + 1;
+    const u = String(r[9] || '').trim().toUpperCase();
+    if (ALLOWED_TELEGRAM_UNITS.indexOf(u) !== -1) unitPrev[u] = (unitPrev[u] || 0) + 1;
   });
   
   const sortedUnits = Object.keys(unitCurr).sort(function(a, b) {
     return unitCurr[b] - unitCurr[a];
   }).slice(0, 5);
+
+  const escTgHtml = function(str) {
+    return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  };
   
-  // Format Pesan Telegram
-  let msg = `🔔 <b>LAPORAN HARIAN & PERIOD COMPARISON MATA</b>\n`;
-  msg += `📅 <b>Tanggal Cek:</b> ${todayFormatted} | ${timeFormatted} WIB\n\n`;
+  // Format Pesan Telegram (Clean & Rapi)
+  let msg = `<b>LAPORAN HARIAN &amp; PERIOD COMPARISON MATA</b>\n`;
+  msg += `📅 Tanggal Cek: ${escTgHtml(todayFormatted)} | ${escTgHtml(timeFormatted)} WIB\n\n`;
   
-  msg += `━━━━━━━━━━━━━━━━━━━━━━━━\n`;
-  msg += `📍 <b>1. STATUS INPUTAN HARI INI (${todayDay} ${todayMonthName})</b>\n`;
-  msg += `━━━━━━━━━━━━━━━━━━━━━━━━\n`;
   if (totalToday > 0) {
-    msg += `✅ <b>Ditemukan ${totalToday} Inputan Tiket Baru Hari Ini!</b>\n`;
-    msg += `• Fixed  : <b>${todayFixed.length}</b> tiket\n`;
-    msg += `• Mobile : <b>${todayMobile.length}</b> tiket\n\n`;
+    msg += `✅ <b>1. Ditemukan ${totalToday} inputan tiket baru hari ini (${todayDay} ${todayMonthName}).</b>\n`;
+    msg += `• Fixed: <b>${todayFixed.length}</b> tiket · Mobile: <b>${todayMobile.length}</b> tiket\n\n`;
   } else {
-    msg += `⚠️ <i>Belum ada inputan baru untuk hari ini.</i>\n`;
-    msg += `<i>(Cut-off data inputan terakhir per tanggal ${maxDay} ${currMonth} 2026)</i>\n\n`;
+    msg += `⚠️ <b>1. Belum ada inputan baru untuk hari ini.</b>\n`;
+    msg += `(Cut-off data inputan terakhir per tanggal ${maxDay} ${currMonth} ${currYear})\n\n`;
   }
   
-  msg += `━━━━━━━━━━━━━━━━━━━━━━━━\n`;
   msg += `📈 <b>2. PERIOD COMPARISON (MTD MoM)</b>\n`;
-  msg += `<b>Rentang Cut-Off: 1–${maxDay} ${currMonth} vs 1–${maxDay} ${prevMonth} 2026</b>\n`;
-  msg += `━━━━━━━━━━━━━━━━━━━━━━━━\n`;
-  msg += `• MTD Bulan Ini (${currMonth})  : <b>${currCount} Tiket</b>\n`;
-  msg += `• MTD Bulan Lalu (${prevMonth}) : <b>${prevCount} Tiket</b>\n`;
-  msg += `• Tren Evaluasi        : ${trendIcon} <b>${trendStatus} ${signStr}${pctDiff}% (${signStr}${diffCount} Tiket)</b>\n\n`;
+  msg += `Rentang Cut-Off: 1–${maxDay} ${currMonth} vs 1–${maxDay} ${prevMonth} ${currYear}\n\n`;
+  msg += `• MTD Bulan Ini (${currMonth}): <b>${currCount} Tiket</b>\n`;
+  msg += `• MTD Bulan Lalu (${prevMonth}): <b>${prevCount} Tiket</b>\n`;
+  msg += `• Tren Evaluasi: ${trendIcon} <b>${trendStatus} ${signStr}${pctDiff}% (${signStr}${diffCount} Tiket)</b>\n\n`;
   
   if (sortedCats.length > 0) {
     msg += `📌 <b>Perbandingan Top Kategori Bad Ticket:</b>\n`;
@@ -991,7 +997,7 @@ function generateTelegramMtdReport() {
       }
       const icon = diff < 0 ? '🟢 Turun' : (diff > 0 ? '🔴 Naik' : '➖ Stabil');
       const sign = diff > 0 ? '+' : '';
-      msg += `${idx + 1}. <b>${cat}</b>\n   • ${cShort}: <b>${cVal}</b> vs ${pShort}: <b>${pVal}</b> [${icon} ${sign}${pct}% (${sign}${diff})]\n`;
+      msg += `${idx + 1}. <b>${escTgHtml(cat)}</b>\n   • ${cShort}: <b>${cVal}</b> vs ${pShort}: <b>${pVal}</b> [${icon} ${sign}${pct}% (${sign}${diff})]\n`;
     });
     msg += `\n`;
   }
@@ -1010,8 +1016,9 @@ function generateTelegramMtdReport() {
       }
       const icon = diff < 0 ? '🟢 Turun' : (diff > 0 ? '🔴 Naik' : '➖ Stabil');
       const sign = diff > 0 ? '+' : '';
-      msg += `• <b>${u}</b>: ${cShort} <b>${cVal}</b> vs ${pShort} <b>${pVal}</b> [${icon} ${sign}${pct}% (${sign}${diff})]\n`;
+      msg += `• <b>${escTgHtml(u)}</b>: ${cShort} <b>${cVal}</b> vs ${pShort} <b>${pVal}</b> [${icon} ${sign}${pct}% (${sign}${diff})]\n`;
     });
+    msg += `\n`;
   }
   
   msg += `━━━━━━━━━━━━━━━━━━━━━━━━\n`;
