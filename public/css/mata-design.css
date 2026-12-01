@@ -967,6 +967,8 @@ textarea {
    ========================================================================== */
 
 #page-breakdown-kip .kip-filter-card.mata-stage {
+  position: relative;
+  z-index: 40;
   background: var(--surface-filter);
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -1566,6 +1568,8 @@ textarea {
 
 /* Redesigned Period Comparison Layout, Filter, Empty State, Hero, Sanggahan, Charts & Table */
 #page-compare-range .cmp-filter-card.mata-stage {
+  position: relative;
+  z-index: 40;
   background: var(--surface-filter);
   border: 1px solid var(--line);
   border-radius: 14px;

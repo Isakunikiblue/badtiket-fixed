@@ -2615,9 +2615,9 @@
     max-width: 330px;
     border-radius: 12px;
     box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18), 0 4px 12px rgba(0, 0, 0, 0.08);
-    border: 1px solid rgba(226, 232, 240, 0.95);
-    background-color: #ffffff;
-    z-index: 1060 !important;
+    border: 1px solid var(--line, rgba(226, 232, 240, 0.95));
+    background-color: var(--surface, #ffffff);
+    z-index: 1080 !important;
   }
   .unit-opt-item {
     transition: background-color 0.15s ease-in-out, border-color 0.15s ease-in-out;

@@ -19,6 +19,8 @@
 }
 
 .mata-stage {
+  position: relative;
+  z-index: 1;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
@@ -29,13 +31,16 @@
   animation: mataFadeInUp 320ms var(--ease-ui) both;
 }
 
-.mata-stage:not(.dash-filter-bar):not(.dropdown-active):hover {
+.mata-stage:not(.dash-filter-bar):not(.cmp-filter-card):not(.kip-filter-card):not(.dropdown-active):hover {
   transform: translateY(-2px);
   box-shadow: var(--shadow-card-hover);
 }
 
-.mata-stage.dropdown-active {
+.mata-stage.dropdown-active,
+.mata-stage:focus-within {
+  z-index: 140 !important;
   transform: none !important;
+  animation: none !important;
 }
 
 @media (max-width: 767.98px) {
