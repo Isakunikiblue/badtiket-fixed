@@ -675,6 +675,24 @@ function extractSheetRecords_(sheet, tz, sortAlphaNum) {
   const setKategoriL = new Set();
   const setSourceBy = new Set();
   
+  const normalizeBulanSheet_ = function(raw) {
+    const s = String(raw || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!s) return '';
+    if (s.indexOf('JAN') === 0 || s === '1' || s === '01') return 'JANUARI';
+    if (s.indexOf('FEB') === 0 || s.indexOf('PEB') === 0 || s === '2' || s === '02') return 'FEBRUARI';
+    if (s.indexOf('MAR') === 0 || s === '3' || s === '03') return 'MARET';
+    if (s.indexOf('APR') === 0 || s === '4' || s === '04') return 'APRIL';
+    if (s === 'MEI' || s === 'MAY' || s === '5' || s === '05') return 'MEI';
+    if (s.indexOf('JUN') === 0 || s === '6' || s === '06') return 'JUNI';
+    if (s.indexOf('JUL') === 0 || s === '7' || s === '07') return 'JULI';
+    if (s.indexOf('AGU') === 0 || s.indexOf('AUG') === 0 || s === '8' || s === '08') return 'AGUSTUS';
+    if (s.indexOf('SEP') === 0 || s === '9' || s === '09') return 'SEPTEMBER';
+    if (s.indexOf('OKT') === 0 || s.indexOf('OCT') === 0 || s === '10') return 'OKTOBER';
+    if (s.indexOf('NOV') === 0 || s === '11') return 'NOVEMBER';
+    if (s.indexOf('DES') === 0 || s.indexOf('DEC') === 0 || s === '12') return 'DESEMBER';
+    return String(raw || '').trim().toUpperCase();
+  };
+
   const rawRecords = values
     .map(row => {
       const normRow = row.map(cell => {
@@ -684,6 +702,10 @@ function extractSheetRecords_(sheet, tz, sortAlphaNum) {
         }
         return String(cell).trim();
       });
+
+      if (normRow[1]) {
+        normRow[1] = normalizeBulanSheet_(normRow[1]);
+      }
 
       // Sensor data privasi pada Kolom N (Notes by Solver / Catatan Solver)
       if (normRow[13]) {
@@ -863,7 +885,7 @@ function generateTelegramMtdReport() {
   
   let currMonth = todayMonthName;
   let prevMonth = today.getMonth() > 0 ? monthNames[today.getMonth() - 1] : 'DESEMBER';
-  
+
   monthsInDataset.sort(function(a, b) {
     return monthNames.indexOf(a) - monthNames.indexOf(b);
   });

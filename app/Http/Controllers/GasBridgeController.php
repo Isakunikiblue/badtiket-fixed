@@ -910,10 +910,28 @@ class GasBridgeController extends Controller
         $totalToday = $todayFixed + $todayMobile;
 
         // 2. Cut-off MTD (rentang tanggal tertinggi di bulan berjalan; fallback ke bulan terakhir terisi bila awal bulan kosong)
+        $normMonth = function ($raw) {
+            $s = preg_replace('/[^A-Z0-9]/', '', strtoupper(trim((string) $raw)));
+            if ($s === '') return '';
+            if (str_starts_with($s, 'JAN') || $s === '1' || $s === '01') return 'JANUARI';
+            if (str_starts_with($s, 'FEB') || str_starts_with($s, 'PEB') || $s === '2' || $s === '02') return 'FEBRUARI';
+            if (str_starts_with($s, 'MAR') || $s === '3' || $s === '03') return 'MARET';
+            if (str_starts_with($s, 'APR') || $s === '4' || $s === '04') return 'APRIL';
+            if ($s === 'MEI' || $s === 'MAY' || $s === '5' || $s === '05') return 'MEI';
+            if (str_starts_with($s, 'JUN') || $s === '6' || $s === '06') return 'JUNI';
+            if (str_starts_with($s, 'JUL') || $s === '7' || $s === '07') return 'JULI';
+            if (str_starts_with($s, 'AGU') || str_starts_with($s, 'AUG') || $s === '8' || $s === '08') return 'AGUSTUS';
+            if (str_starts_with($s, 'SEP') || $s === '9' || $s === '09') return 'SEPTEMBER';
+            if (str_starts_with($s, 'OKT') || str_starts_with($s, 'OCT') || $s === '10') return 'OKTOBER';
+            if (str_starts_with($s, 'NOV') || $s === '11') return 'NOVEMBER';
+            if (str_starts_with($s, 'DES') || str_starts_with($s, 'DEC') || $s === '12') return 'DESEMBER';
+            return strtoupper(trim((string) $raw));
+        };
+
         $targetMtdPool = !empty($fixed) ? $fixed : $all;
         $monthsInDataset = [];
         foreach ($targetMtdPool as $r) {
-            $m = strtoupper(trim($r[1] ?? ''));
+            $m = $normMonth($r[1] ?? '');
             if ($m !== '' && !in_array($m, $monthsInDataset, true)) {
                 $monthsInDataset[] = $m;
             }
@@ -930,7 +948,7 @@ class GasBridgeController extends Controller
 
         $maxDay = 0;
         foreach ($targetMtdPool as $r) {
-            if (strtoupper(trim($r[1] ?? '')) === $currMonth) {
+            if ($normMonth($r[1] ?? '') === $currMonth) {
                 $d = (int) ($r[0] ?? 0);
                 if ($d > $maxDay) $maxDay = $d;
             }
@@ -944,7 +962,7 @@ class GasBridgeController extends Controller
         $prevMtd = [];
         foreach ($targetMtdPool as $r) {
             $d = (int) ($r[0] ?? 0);
-            $m = strtoupper(trim($r[1] ?? ''));
+            $m = $normMonth($r[1] ?? '');
             if ($d >= 1 && $d <= $maxDay && $isNotSgh($r)) {
                 if ($m === $currMonth) $currMtd[] = $r;
                 elseif ($m === $prevMonth) $prevMtd[] = $r;

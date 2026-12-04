@@ -5235,6 +5235,25 @@
             "JULI": "Jul", "AGUSTUS": "Agu", "SEPTEMBER": "Sep", "OKTOBER": "Okt", "NOVEMBER": "Nov", "DESEMBER": "Des"
         };
 
+        function normalizeBulanIndo(raw) {
+            const s = String(raw || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+            if (!s) return '';
+            if (urutanBulanIndo[s]) return s;
+            if (s.startsWith('JAN') || s === '1' || s === '01') return 'JANUARI';
+            if (s.startsWith('FEB') || s.startsWith('PEB') || s === '2' || s === '02') return 'FEBRUARI';
+            if (s.startsWith('MAR') || s === '3' || s === '03') return 'MARET';
+            if (s.startsWith('APR') || s === '4' || s === '04') return 'APRIL';
+            if (s === 'MEI' || s === 'MAY' || s === '5' || s === '05') return 'MEI';
+            if (s.startsWith('JUN') || s === '6' || s === '06') return 'JUNI';
+            if (s.startsWith('JUL') || s === '7' || s === '07') return 'JULI';
+            if (s.startsWith('AGU') || s.startsWith('AUG') || s === '8' || s === '08') return 'AGUSTUS';
+            if (s.startsWith('SEP') || s === '9' || s === '09') return 'SEPTEMBER';
+            if (s.startsWith('OKT') || s.startsWith('OCT') || s === '10') return 'OKTOBER';
+            if (s.startsWith('NOV') || s === '11') return 'NOVEMBER';
+            if (s.startsWith('DES') || s.startsWith('DEC') || s === '12') return 'DESEMBER';
+            return String(raw || '').trim().toUpperCase();
+        }
+
         // Helper mengecek apakah tiket berstatus "SANGGAHAN DITERIMA" pada Kolom O (Final Status / row[14])
         function isSanggahanDiterima(row) {
             if (!row || row.length <= 14 || row[14] === undefined || row[14] === null) return false;
@@ -5242,10 +5261,17 @@
             return st === 'SANGGAHAN DITERIMA' || st.includes('SANGGAHAN DITERIMA') || st === 'SANGGAHAN DISETUJUI';
         }
         function sortBulanIndo(arr) {
-            return [...arr].sort((a, b) => {
-                let keyA = String(a).toUpperCase().trim();
-                let keyB = String(b).toUpperCase().trim();
-                return (urutanBulanIndo[keyA] || 99) - (urutanBulanIndo[keyB] || 99);
+            const deduped = [];
+            const seen = new Set();
+            (arr || []).forEach(item => {
+                const norm = normalizeBulanIndo(item);
+                if (norm && !seen.has(norm)) {
+                    seen.add(norm);
+                    deduped.push(norm);
+                }
+            });
+            return deduped.sort((a, b) => {
+                return (urutanBulanIndo[a] || 99) - (urutanBulanIndo[b] || 99);
             });
         }
 
@@ -6057,6 +6083,9 @@
 
                 const processRecords = (records) => {
                     return (records || []).map(row => {
+                        if (row && row[1]) {
+                            row[1] = normalizeBulanIndo(row[1]);
+                        }
                         if (row && row[13]) {
                             row[13] = maskNotesKolomN(row[13]);
                         }
@@ -6064,16 +6093,24 @@
                     });
                 };
 
+                const normalizeFilters = (f) => {
+                    const base = f || { tanggal: [], bulan: [], tahun: [], unit: [], sourceBy: [] };
+                    return {
+                        ...base,
+                        bulan: sortBulanIndo(base.bulan || [])
+                    };
+                };
+
                 // Parsing Fixed Dataset (Sheet "Data")
                 if (response && response.fixed) {
                     allDatasets.fixed = {
                         records: processRecords(response.fixed.rawRecords),
-                        filters: response.fixed.filters || { tanggal: [], bulan: [], tahun: [], unit: [], sourceBy: [] }
+                        filters: normalizeFilters(response.fixed.filters)
                     };
                 } else {
                     allDatasets.fixed = {
                         records: processRecords(response ? response.rawRecords : []),
-                        filters: (response && response.filters) ? response.filters : { tanggal: [], bulan: [], tahun: [], unit: [], sourceBy: [] }
+                        filters: normalizeFilters(response ? response.filters : null)
                     };
                 }
 
@@ -6081,7 +6118,7 @@
                 if (response && response.mobile) {
                     allDatasets.mobile = {
                         records: processRecords(response.mobile.rawRecords),
-                        filters: response.mobile.filters || { tanggal: [], bulan: [], tahun: [], unit: [], sourceBy: [] }
+                        filters: normalizeFilters(response.mobile.filters)
                     };
                 } else {
                     allDatasets.mobile = {
