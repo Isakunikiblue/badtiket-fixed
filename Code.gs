@@ -1,68 +1,93 @@
 function doGet(e) {
   // 1. API endpoint untuk integrasi Laravel / eksternal (mengambil data JSON dari Spreadsheet)
-  if (e && e.parameter) {
-    const action = e.parameter.action;
+  const params = (e && e.parameter) ? Object.assign({}, e.parameter) : {};
+  if (e && e.postData && e.postData.contents) {
+    try {
+      const bodyJson = JSON.parse(e.postData.contents);
+      if (bodyJson && typeof bodyJson === 'object') {
+        Object.keys(bodyJson).forEach(function(k) {
+          if (params[k] === undefined) params[k] = bodyJson[k];
+        });
+      }
+    } catch (ignore) {}
+  }
+
+  if (params && params.action || params.format === 'json') {
+    const action = params.action;
+    const jsonOut = function(obj) {
+      return ContentService.createTextOutput(JSON.stringify(obj))
+        .setMimeType(ContentService.MimeType.JSON);
+    };
 
     // Ambil data dashboard analitik
-    if (action === 'getDashboardData' || e.parameter.format === 'json') {
-      const data = getDashboardData();
-      return ContentService.createTextOutput(JSON.stringify(data))
-        .setMimeType(ContentService.MimeType.JSON);
+    if (action === 'getDashboardData' || params.format === 'json') {
+      return jsonOut(getDashboardData());
     }
 
-    // Ambil seluruh akun terdaftar dari sheet "Users" untuk sinkronisasi (Kredensial Password TIDAK pernah dikirim ke publik)
+    // Ambil seluruh akun terdaftar dari sheet "Users" untuk sinkronisasi (tanpa kredensial plaintext)
     if (action === 'getUsers' || action === 'getAllUsers') {
       const users = getUsersRaw_().map(function(u) {
         return {
           username: u.username,
           role: u.role,
           status: u.status,
-          nama: u.nama
+          nama: u.nama,
+          isHashed: isHashed_(u.password)
         };
       });
-      return ContentService.createTextOutput(JSON.stringify({ success: true, users: users }))
-        .setMimeType(ContentService.MimeType.JSON);
+      return jsonOut({ success: true, users: users });
     }
 
     // Validasi login langsung dari sheet "Users"
     if (action === 'validateLogin') {
-      const u = e.parameter.username || '';
-      const p = e.parameter.password || '';
-      const result = validateLogin(u, p);
-      return ContentService.createTextOutput(JSON.stringify(result))
-        .setMimeType(ContentService.MimeType.JSON);
+      return jsonOut(validateLogin(params.username || '', params.password || ''));
+    }
+
+    // Manajemen Akun & Permohonan Akses dari integrasi eksternal / Laravel
+    if (action === 'addUser') {
+      return jsonOut(addUser(params.requester || params.requesterUsername || 'superadmin', params.username || '', params.password || '', params.role || 'user', params.nama || ''));
+    }
+    if (action === 'updateUser') {
+      return jsonOut(updateUser(params.requester || params.requesterUsername || 'superadmin', params.username || '', params.password || '', params.role || 'user', params.nama || ''));
+    }
+    if (action === 'deleteUser') {
+      return jsonOut(deleteUser(params.requester || params.requesterUsername || 'superadmin', params.username || ''));
+    }
+    if (action === 'requestAccess') {
+      return jsonOut(requestAccess(params.csdm || params.username || '', params.nama || '', params.password || ''));
+    }
+    if (action === 'getPendingRequests') {
+      return jsonOut(getPendingRequests(params.requester || params.requesterUsername || 'superadmin'));
+    }
+    if (action === 'approveUser' || action === 'approveRequest') {
+      return jsonOut(approveUser(params.requester || params.requesterUsername || 'superadmin', params.username || params.id || ''));
+    }
+    if (action === 'approveAllPendingUsers') {
+      return jsonOut(approveAllPendingUsers(params.requester || params.requesterUsername || 'superadmin'));
+    }
+    if (action === 'rejectUser' || action === 'rejectRequest') {
+      return jsonOut(rejectUser(params.requester || params.requesterUsername || 'superadmin', params.username || params.id || ''));
     }
 
     // Trigger pengiriman laporan Telegram Harian & MTD Period Comparison
     if (action === 'sendTelegramReport') {
-      const result = generateTelegramMtdReport();
-      return ContentService.createTextOutput(JSON.stringify(result))
-        .setMimeType(ContentService.MimeType.JSON);
+      return jsonOut(generateTelegramMtdReport());
     }
 
     // Uji coba koneksi bot Telegram
     if (action === 'testTelegram') {
-      const result = testTelegramConnection();
-      return ContentService.createTextOutput(JSON.stringify(result))
-        .setMimeType(ContentService.MimeType.JSON);
+      return jsonOut(testTelegramConnection());
     }
 
     // Ambil log aktivitas pengguna dari sheet "ActivityLog" (Superadmin Only)
     if (action === 'getActivityLogs') {
-      const requester = e.parameter.requester || e.parameter.requesterUsername || 'superadmin';
-      const result = getActivityLogs(requester);
-      return ContentService.createTextOutput(JSON.stringify(result))
-        .setMimeType(ContentService.MimeType.JSON);
+      const requester = params.requester || params.requesterUsername || 'superadmin';
+      return jsonOut(getActivityLogs(requester));
     }
 
     // Catat log aktivitas pengguna ke sheet "ActivityLog"
     if (action === 'logActivity') {
-      const u = e.parameter.username || '';
-      const r = e.parameter.role || '';
-      const a = e.parameter.activity || '';
-      const result = logActivity(u, r, a);
-      return ContentService.createTextOutput(JSON.stringify(result))
-        .setMimeType(ContentService.MimeType.JSON);
+      return jsonOut(logActivity(params.username || '', params.role || '', params.activity || ''));
     }
   }
 
@@ -432,7 +457,8 @@ function requestAccess(csdm, nama, password) {
 function getAllUsers(requesterUsername) {
   try {
     const users = getUsersRaw_();
-    const requester = users.find(u => u.username === String(requesterUsername || '').trim());
+    const reqLc = String(requesterUsername || '').trim().toLowerCase();
+    const requester = users.find(u => u.username.toLowerCase() === reqLc && u.status === 'aktif');
     if (!requester || requester.role !== 'superadmin') {
       return { success: false, error: 'Akses ditolak. Hanya superadmin yang dapat mengelola akun.' };
     }
@@ -455,13 +481,19 @@ function getAllUsers(requesterUsername) {
 function getPendingRequests(requesterUsername) {
   try {
     const users = getUsersRaw_();
-    const requester = users.find(u => u.username === String(requesterUsername || '').trim());
+    const reqLc = String(requesterUsername || '').trim().toLowerCase();
+    const requester = users.find(u => u.username.toLowerCase() === reqLc && u.status === 'aktif');
     if (!requester || requester.role !== 'superadmin') {
       return { success: false, error: 'Akses ditolak.' };
     }
     return {
       success: true,
-      requests: users.filter(u => u.status === 'pending').map(u => ({ username: u.username, nama: u.nama }))
+      requests: users.filter(u => u.status === 'pending').map(u => ({
+        id: u.username,
+        csdm: u.username,
+        username: u.username,
+        nama: u.nama
+      }))
     };
   } catch (error) {
     return { success: false, error: error.toString() };
@@ -473,11 +505,13 @@ function approveUser(requesterUsername, targetUsername) {
   try {
     const sheet = ensureUsersSheet_();
     const users = getUsersRaw_();
-    const requester = users.find(u => u.username === String(requesterUsername || '').trim());
+    const reqLc = String(requesterUsername || '').trim().toLowerCase();
+    const requester = users.find(u => u.username.toLowerCase() === reqLc && u.status === 'aktif');
     if (!requester || requester.role !== 'superadmin') {
       return { success: false, error: 'Akses ditolak. Hanya superadmin yang dapat menyetujui permintaan.' };
     }
-    const target = users.find(u => u.username === String(targetUsername || '').trim());
+    const targetLc = String(targetUsername || '').trim().toLowerCase();
+    const target = users.find(u => u.username.toLowerCase() === targetLc);
     if (!target) {
       return { success: false, error: 'Permintaan tidak ditemukan.' };
     }
@@ -493,7 +527,8 @@ function approveAllPendingUsers(requesterUsername) {
   try {
     const sheet = ensureUsersSheet_();
     const users = getUsersRaw_();
-    const requester = users.find(u => u.username === String(requesterUsername || '').trim());
+    const reqLc = String(requesterUsername || '').trim().toLowerCase();
+    const requester = users.find(u => u.username.toLowerCase() === reqLc && u.status === 'aktif');
     if (!requester || requester.role !== 'superadmin') {
       return { success: false, error: 'Akses ditolak. Hanya superadmin yang dapat menyetujui permintaan.' };
     }
@@ -518,11 +553,13 @@ function rejectUser(requesterUsername, targetUsername) {
   try {
     const sheet = ensureUsersSheet_();
     const users = getUsersRaw_();
-    const requester = users.find(u => u.username === String(requesterUsername || '').trim());
+    const reqLc = String(requesterUsername || '').trim().toLowerCase();
+    const requester = users.find(u => u.username.toLowerCase() === reqLc && u.status === 'aktif');
     if (!requester || requester.role !== 'superadmin') {
       return { success: false, error: 'Akses ditolak. Hanya superadmin yang dapat menolak permintaan.' };
     }
-    const target = users.find(u => u.username === String(targetUsername || '').trim());
+    const targetLc = String(targetUsername || '').trim().toLowerCase();
+    const target = users.find(u => u.username.toLowerCase() === targetLc);
     if (!target) {
       return { success: false, error: 'Permintaan tidak ditemukan.' };
     }
@@ -538,7 +575,8 @@ function addUser(requesterUsername, newUsername, newPassword, newRole, newNama) 
   try {
     const sheet = ensureUsersSheet_();
     const users = getUsersRaw_();
-    const requester = users.find(u => u.username === String(requesterUsername || '').trim());
+    const reqLc = String(requesterUsername || '').trim().toLowerCase();
+    const requester = users.find(u => u.username.toLowerCase() === reqLc && u.status === 'aktif');
     if (!requester || requester.role !== 'superadmin') {
       return { success: false, error: 'Akses ditolak. Hanya superadmin yang dapat menambah akun.' };
     }
@@ -568,12 +606,14 @@ function updateUser(requesterUsername, targetUsername, newPassword, newRole, new
   try {
     const sheet = ensureUsersSheet_();
     const users = getUsersRaw_();
-    const requester = users.find(u => u.username === String(requesterUsername || '').trim());
+    const reqLc = String(requesterUsername || '').trim().toLowerCase();
+    const requester = users.find(u => u.username.toLowerCase() === reqLc && u.status === 'aktif');
     if (!requester || requester.role !== 'superadmin') {
       return { success: false, error: 'Akses ditolak. Hanya superadmin yang dapat mengedit akun.' };
     }
 
-    const target = users.find(u => u.username === String(targetUsername || '').trim());
+    const targetLc = String(targetUsername || '').trim().toLowerCase();
+    const target = users.find(u => u.username.toLowerCase() === targetLc);
     if (!target) {
       return { success: false, error: 'Akun tidak ditemukan.' };
     }
@@ -607,16 +647,18 @@ function deleteUser(requesterUsername, targetUsername) {
   try {
     const sheet = ensureUsersSheet_();
     const users = getUsersRaw_();
-    const requester = users.find(u => u.username === String(requesterUsername || '').trim());
+    const reqLc = String(requesterUsername || '').trim().toLowerCase();
+    const requester = users.find(u => u.username.toLowerCase() === reqLc && u.status === 'aktif');
     if (!requester || requester.role !== 'superadmin') {
       return { success: false, error: 'Akses ditolak. Hanya superadmin yang dapat menghapus akun.' };
     }
 
-    const target = users.find(u => u.username === String(targetUsername || '').trim());
+    const targetLc = String(targetUsername || '').trim().toLowerCase();
+    const target = users.find(u => u.username.toLowerCase() === targetLc);
     if (!target) {
       return { success: false, error: 'Akun tidak ditemukan.' };
     }
-    if (target.username === requester.username) {
+    if (target.username.toLowerCase() === requester.username.toLowerCase()) {
       return { success: false, error: 'Tidak bisa menghapus akun yang sedang Anda gunakan sendiri.' };
     }
     if (target.role === 'superadmin') {

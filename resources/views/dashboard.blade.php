@@ -2536,11 +2536,20 @@
                         getPendingRequests: function () {
                             executeApiCall('getPendingRequests', {}, successCb, failCb);
                         },
+                        approveUser: function (currentUser, username) {
+                            executeApiCall('approveUser', { currentUser: currentUser, username: username, id: username }, successCb, failCb);
+                        },
+                        approveAllPendingUsers: function (currentUser) {
+                            executeApiCall('approveAllPendingUsers', { currentUser: currentUser }, successCb, failCb);
+                        },
+                        rejectUser: function (currentUser, username) {
+                            executeApiCall('rejectUser', { currentUser: currentUser, username: username, id: username }, successCb, failCb);
+                        },
                         approveRequest: function (currentUser, id) {
-                            executeApiCall('approveRequest', { currentUser: currentUser, id: id }, successCb, failCb);
+                            executeApiCall('approveRequest', { currentUser: currentUser, id: id, username: id }, successCb, failCb);
                         },
                         rejectRequest: function (currentUser, id) {
-                            executeApiCall('rejectRequest', { currentUser: currentUser, id: id }, successCb, failCb);
+                            executeApiCall('rejectRequest', { currentUser: currentUser, id: id, username: id }, successCb, failCb);
                         },
                         getActivityLogs: function (requester) {
                             executeApiCall('getActivityLogs', { requesterUsername: requester }, successCb, failCb);
@@ -7732,40 +7741,47 @@
                 const tbody = document.getElementById('pendingRequestsTable');
                 const badge = document.getElementById('pendingBadge');
 
-                if (!res || !res.success || res.requests.length === 0) {
+                const reqs = (res && res.success && Array.isArray(res.requests)) ? res.requests : [];
+                if (reqs.length === 0) {
                     if (card) card.style.display = 'none';
                     if (badge) badge.style.display = 'none';
+                    if (tbody) tbody.innerHTML = '';
                     return;
                 }
 
                 if (card) card.style.display = 'block';
                 if (badge) {
-                    badge.innerText = res.requests.length;
+                    badge.innerText = reqs.length;
                     badge.style.display = '';
                 }
 
-                tbody.innerHTML = res.requests.map((r, idx) => `
+                tbody.innerHTML = reqs.map((r, idx) => {
+                  const reqUser = String(r.username || r.csdm || r.id || '').trim();
+                  const reqNama = String(r.nama || '').trim();
+                  return `
           <tr>
-            <td><span class="badge badge-solid-gray px-2 py-2">${idx + 1}</span></td>
-            <td><span class="agent-name-style">${escapeHtml(r.username)}</span></td>
-            <td><span class="unit-name-style">${escapeHtml(r.nama) || '-'}</span></td>
+            <td class="text-center"><span class="badge badge-solid-gray px-2 py-2">${idx + 1}</span></td>
+            <td><span class="agent-name-style">${escapeHtml(reqUser)}</span></td>
+            <td><span class="unit-name-style">${escapeHtml(reqNama) || '-'}</span></td>
             <td class="text-center">
-              <button class="btn-download-chart me-1" style="background:#DCFCE7; border-color:#86EFAC; color:#10B981;" onclick="approveAccessRequest('${escapeJsAttr(r.username)}')">
+              <button type="button" class="btn-download-chart me-1" style="background:#DCFCE7; border-color:#86EFAC; color:#15803D;" onclick="approveAccessRequest('${escapeJsAttr(reqUser)}')">
                 <i class="fa-solid fa-check me-1"></i>Approve
               </button>
-              <button class="btn-download-chart" style="background:#FEE2E2; border-color:#FCA5A5; color:#A30030;" onclick="rejectAccessRequest('${escapeJsAttr(r.username)}')">
-                <i class="fa-solid fa-xmark me-1"></i>Tolak
+              <button type="button" class="btn-download-chart" style="background:#FEE2E2; border-color:#FCA5A5; color:#BE123C;" onclick="rejectAccessRequest('${escapeJsAttr(reqUser)}')">
+                <i class="fa-solid fa-xmark me-1"></i>Decline
               </button>
             </td>
           </tr>
-        `).join('');
+        `;
+                }).join('');
             }).getPendingRequests(currentUsername);
         }
 
         function approveAccessRequest(username) {
-            if (!confirm('Setujui permintaan akses dari "' + username + '"?')) return;
+            if (!confirm('Setujui (Approve) permintaan akses dari "' + username + '"?')) return;
             google.script.run.withSuccessHandler(function (res) {
                 if (res && res.success) {
+                    showAdminToast(`Permintaan akses "${username}" berhasil disetujui!`);
                     loadPendingRequests();
                     loadUserManagementTable();
                 } else {
@@ -7782,6 +7798,7 @@
             if (!confirm('Setujui SEMUA permintaan akses yang menunggu? Tindakan ini tidak bisa dibatalkan.')) return;
             google.script.run.withSuccessHandler(function (res) {
                 if (res && res.success) {
+                    showAdminToast('Semua permintaan akses yang menunggu berhasil disetujui!');
                     loadPendingRequests();
                     loadUserManagementTable();
                 } else {
@@ -7794,10 +7811,12 @@
         }
 
         function rejectAccessRequest(username) {
-            if (!confirm('Tolak permintaan akses dari "' + username + '"? Permintaan akan dihapus.')) return;
+            if (!confirm('Tolak (Decline) permintaan akses dari "' + username + '"? Permintaan akan dihapus.')) return;
             google.script.run.withSuccessHandler(function (res) {
                 if (res && res.success) {
+                    showAdminToast(`Permintaan akses "${username}" ditolak dan dihapus.`);
                     loadPendingRequests();
+                    loadUserManagementTable();
                 } else {
                     alert((res && res.error) ? res.error : 'Gagal menolak permintaan.');
                 }

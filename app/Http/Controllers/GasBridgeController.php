@@ -109,17 +109,24 @@ class GasBridgeController extends Controller
                     if ($denied = $this->requireSuperadmin()) return $denied;
                     return response()->json($this->getPendingRequests());
 
+                case 'approveUser':
                 case 'approveRequest':
                     if ($methodDenied = $this->requirePostMethod($request)) return $methodDenied;
                     if ($denied = $this->requireSuperadmin()) return $denied;
-                    $id = $params['id'] ?? ($params['args_array'][1] ?? '');
-                    return response()->json($this->approveRequest($id));
+                    $id = $params['username'] ?? $params['id'] ?? ($params['args_array'][1] ?? ($params['args_array'][0] ?? ''));
+                    return response()->json($this->approveRequest((string) $id));
 
+                case 'approveAllPendingUsers':
+                    if ($methodDenied = $this->requirePostMethod($request)) return $methodDenied;
+                    if ($denied = $this->requireSuperadmin()) return $denied;
+                    return response()->json($this->approveAllPendingUsers());
+
+                case 'rejectUser':
                 case 'rejectRequest':
                     if ($methodDenied = $this->requirePostMethod($request)) return $methodDenied;
                     if ($denied = $this->requireSuperadmin()) return $denied;
-                    $id = $params['id'] ?? ($params['args_array'][1] ?? '');
-                    return response()->json($this->rejectRequest($id));
+                    $id = $params['username'] ?? $params['id'] ?? ($params['args_array'][1] ?? ($params['args_array'][0] ?? ''));
+                    return response()->json($this->rejectRequest((string) $id));
 
                 // ==================== LOG AKTIVITAS & AUDIT ====================
                 case 'logActivity':
@@ -317,6 +324,58 @@ class GasBridgeController extends Controller
         return [];
     }
 
+    protected function getUsersOverridesFilePath(): string
+    {
+        $dir = storage_path('app');
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0777, true);
+        }
+        return $dir . '/mata_users_overrides.json';
+    }
+
+    protected function loadUserOverrides(): array
+    {
+        $data = $this->loadEncryptedJson($this->getUsersOverridesFilePath());
+        return [
+            'deleted' => is_array($data['deleted'] ?? null) ? $data['deleted'] : [],
+            'updated' => is_array($data['updated'] ?? null) ? $data['updated'] : [],
+        ];
+    }
+
+    protected function saveUserOverrides(array $overrides): void
+    {
+        $this->saveEncryptedJson($this->getUsersOverridesFilePath(), [
+            'deleted' => $overrides['deleted'] ?? [],
+            'updated' => $overrides['updated'] ?? [],
+        ]);
+    }
+
+    /**
+     * Kirim aksi user/access management ke Google Apps Script WebApp
+     * Mengembalikan array JSON jika GAS mendukung endpoint, atau null jika fallback HTML/network error
+     */
+    protected function callGoogleAppsScript(string $action, array $query = []): ?array
+    {
+        $webAppUrl = config('services.google_sheets.webapp_url');
+        if (empty($webAppUrl)) {
+            return null;
+        }
+        try {
+            $res = Http::timeout(12)
+                ->withOptions(['allow_redirects' => true])
+                ->get($webAppUrl, array_merge(['action' => $action], $query));
+            if ($res->successful()) {
+                $json = $res->json();
+                if (is_array($json) && array_key_exists('success', $json)) {
+                    return $json;
+                }
+            }
+        } catch (\Throwable $e) {
+            Log::info("GAS action {$action} failed: " . $e->getMessage());
+        }
+        return null;
+    }
+
     /**
      * Ambil akun-akun terdaftar dari Google Apps Script / Spreadsheet tanpa mengekspos kredensial
      */
@@ -341,6 +400,7 @@ class GasBridgeController extends Controller
                                 'role' => strtolower($u['role'] ?? 'user') === 'superadmin' ? 'superadmin' : 'user',
                                 'status' => strtolower($u['status'] ?? 'aktif') === 'pending' ? 'pending' : 'aktif',
                                 'nama' => $u['nama'] ?? $u['username'],
+                                'isHashed' => (bool) ($u['isHashed'] ?? true),
                             ];
                         }
                     }
@@ -354,31 +414,46 @@ class GasBridgeController extends Controller
     }
 
     /**
-     * Ambil daftar user dari penyimpanan lokal (Terenkripsi AES-256)
+     * Ambil daftar user dari penyimpanan lokal + sinkronisasi Google Sheet + hormati override/tombstone lokal
      */
     protected function loadUsers(bool $forceGoogleSync = false): array
     {
         $file = $this->getUsersFilePath();
         $cachedUsers = $this->loadEncryptedJson($file);
+        $overrides = $this->loadUserOverrides();
+        $deletedMap = $overrides['deleted'];
+        $updatedMap = $overrides['updated'];
 
         if ($forceGoogleSync || empty($cachedUsers)) {
             $googleUsers = $this->fetchUsersFromGoogle();
             if (!empty($googleUsers)) {
                 $userMap = [];
                 foreach ($cachedUsers as $u) {
-                    $userMap[strtolower($u['username'])] = $u;
+                    $key = strtolower(trim((string) ($u['username'] ?? '')));
+                    if ($key !== '' && !isset($deletedMap[$key])) {
+                        $userMap[$key] = $u;
+                    }
                 }
                 foreach ($googleUsers as $gu) {
                     $key = strtolower($gu['username']);
+                    if (isset($deletedMap[$key])) {
+                        continue;
+                    }
                     $existing = $userMap[$key] ?? [];
-                    // Pertahankan password hash yang sudah tersimpan
                     $userMap[$key] = array_merge($existing, [
                         'username' => $gu['username'],
                         'role' => $gu['role'],
                         'status' => $gu['status'],
                         'nama' => $gu['nama'],
+                        'isHashed' => $gu['isHashed'],
                         'password' => $existing['password'] ?? '',
                     ]);
+                }
+                foreach ($updatedMap as $uKey => $uOv) {
+                    if (!isset($deletedMap[$uKey]) && is_array($uOv) && !empty($uOv['username'])) {
+                        $existing = $userMap[$uKey] ?? [];
+                        $userMap[$uKey] = array_merge($existing, $uOv);
+                    }
                 }
                 $merged = array_values($userMap);
                 $this->saveUsers($merged);
@@ -387,7 +462,18 @@ class GasBridgeController extends Controller
         }
 
         if (!empty($cachedUsers)) {
-            return $cachedUsers;
+            $result = [];
+            foreach ($cachedUsers as $u) {
+                $key = strtolower(trim((string) ($u['username'] ?? '')));
+                if ($key === '' || isset($deletedMap[$key])) {
+                    continue;
+                }
+                if (isset($updatedMap[$key]) && is_array($updatedMap[$key])) {
+                    $u = array_merge($u, $updatedMap[$key]);
+                }
+                $result[] = $u;
+            }
+            return $result;
         }
 
         // Akun bawaan sistem MATA (Hanya menyimpan Hash, TANPA plaintext)
@@ -452,6 +538,36 @@ class GasBridgeController extends Controller
                 'rate_limited' => true,
                 'error' => "Terlalu banyak percobaan login gagal. Mohon tunggu {$seconds} detik sebelum mencoba kembali.",
             ];
+        }
+
+        $overrides = $this->loadUserOverrides();
+        if (isset($overrides['deleted'][$u])) {
+            RateLimiter::hit($throttleKey, 300);
+            return ['success' => false];
+        }
+        if (isset($overrides['updated'][$u]) && is_array($overrides['updated'][$u])) {
+            $ov = $overrides['updated'][$u];
+            if (($ov['status'] ?? 'aktif') === 'pending') {
+                return ['success' => false, 'pending' => true];
+            }
+            $ovHash = $ov['password'] ?? '';
+            if ($ovHash !== '' && hash_equals($ovHash, $this->hashPassword($p))) {
+                RateLimiter::clear($throttleKey);
+                $sessionData = [
+                    'username' => $ov['username'],
+                    'role' => strtolower($ov['role'] ?? 'user') === 'superadmin' ? 'superadmin' : 'user',
+                    'nama' => $ov['nama'] ?? $ov['username'],
+                    'login_at' => now()->toIso8601String(),
+                ];
+                session(['mata_user' => $sessionData]);
+                session()->save();
+                return [
+                    'success' => true,
+                    'username' => $sessionData['username'],
+                    'role' => $sessionData['role'],
+                    'nama' => $sessionData['nama'],
+                ];
+            }
         }
 
         $webAppUrl = config('services.google_sheets.webapp_url');
@@ -545,19 +661,21 @@ class GasBridgeController extends Controller
     }
 
     /**
-     * Ambil semua user untuk panel Superadmin (Hanya mengembalikan data aman tanpa password)
+     * Ambil semua user aktif untuk panel Superadmin (Hanya mengembalikan data aman tanpa password)
      */
     protected function getUsers(): array
     {
         $users = $this->loadUsers(forceGoogleSync: true);
+        $activeUsers = array_values(array_filter($users, fn ($u) => ($u['status'] ?? 'aktif') !== 'pending'));
         $safeUsers = array_map(function ($u) {
             return [
                 'username' => $u['username'],
                 'role' => $u['role'] ?? 'user',
                 'status' => $u['status'] ?? 'aktif',
                 'nama' => $u['nama'] ?? $u['username'],
+                'isHashed' => (bool) ($u['isHashed'] ?? true),
             ];
-        }, $users);
+        }, $activeUsers);
 
         return ['success' => true, 'users' => $safeUsers];
     }
@@ -567,25 +685,56 @@ class GasBridgeController extends Controller
      */
     protected function addUser(string $username, string $password, string $role, string $nama): array
     {
-        $users = $this->loadUsers();
         $uName = trim($username);
+        $uPass = trim($password);
+        $uRole = strtolower(trim($role)) === 'superadmin' ? 'superadmin' : 'user';
+        $uNama = trim($nama) ?: $uName;
 
+        if ($uName === '' || $uPass === '') {
+            return ['success' => false, 'error' => 'Username dan password wajib diisi.'];
+        }
+
+        $users = $this->loadUsers(forceGoogleSync: true);
         foreach ($users as $u) {
             if (strtolower($u['username']) === strtolower($uName)) {
                 return ['success' => false, 'error' => 'Username sudah digunakan.'];
             }
         }
 
-        $users[] = [
+        $requester = session('mata_user')['username'] ?? 'superadmin';
+        $gasRes = $this->callGoogleAppsScript('addUser', [
+            'requester' => $requester,
             'username' => $uName,
-            'password' => $this->hashPassword($password),
-            'role' => strtolower($role) === 'superadmin' ? 'superadmin' : 'user',
-            'status' => 'aktif',
-            'nama' => trim($nama) ?: $uName,
-        ];
+            'password' => $uPass,
+            'role' => $uRole,
+            'nama' => $uNama,
+        ]);
+        if ($gasRes !== null && !($gasRes['success'] ?? false)) {
+            return ['success' => false, 'error' => $gasRes['error'] ?? 'Gagal menambah akun di Google Sheet.'];
+        }
 
+        $newUser = [
+            'username' => $uName,
+            'password' => $this->hashPassword($uPass),
+            'role' => $uRole,
+            'status' => 'aktif',
+            'nama' => $uNama,
+            'isHashed' => true,
+        ];
+        $users[] = $newUser;
         $this->saveUsers($users);
-        return ['success' => true];
+
+        $overrides = $this->loadUserOverrides();
+        $key = strtolower($uName);
+        unset($overrides['deleted'][$key]);
+        if ($gasRes !== null && ($gasRes['success'] ?? false)) {
+            unset($overrides['updated'][$key]);
+        } else {
+            $overrides['updated'][$key] = $newUser;
+        }
+        $this->saveUserOverrides($overrides);
+
+        return ['success' => true, 'synced_to_sheet' => ($gasRes !== null)];
     }
 
     /**
@@ -593,29 +742,72 @@ class GasBridgeController extends Controller
      */
     protected function updateUser(string $username, string $password, string $role, string $nama): array
     {
-        $users = $this->loadUsers();
-        $found = false;
+        $uName = trim($username);
+        $uPass = trim($password);
+        $uRole = strtolower(trim($role)) === 'superadmin' ? 'superadmin' : 'user';
+        $uNama = trim($nama);
 
-        foreach ($users as &$u) {
-            if (strtolower($u['username']) === strtolower(trim($username))) {
-                if (!empty($password)) {
-                    $u['password'] = $this->hashPassword($password);
-                }
-                $u['role'] = strtolower($role) === 'superadmin' ? 'superadmin' : 'user';
-                if (!empty($nama)) {
-                    $u['nama'] = trim($nama);
-                }
-                $found = true;
+        $users = $this->loadUsers(forceGoogleSync: true);
+        $targetKey = strtolower($uName);
+
+        // Cegah menurunkan role superadmin terakhir
+        $targetUser = null;
+        foreach ($users as $u) {
+            if (strtolower($u['username']) === $targetKey) {
+                $targetUser = $u;
                 break;
             }
         }
-
-        if ($found) {
-            $this->saveUsers($users);
-            return ['success' => true];
+        if (!$targetUser) {
+            return ['success' => false, 'error' => 'User tidak ditemukan.'];
+        }
+        if (($targetUser['role'] ?? 'user') === 'superadmin' && $uRole !== 'superadmin') {
+            $superCount = count(array_filter($users, fn ($u) => ($u['role'] ?? 'user') === 'superadmin' && ($u['status'] ?? 'aktif') !== 'pending'));
+            if ($superCount <= 1) {
+                return ['success' => false, 'error' => 'Tidak bisa mengubah role Superadmin terakhir yang tersisa.'];
+            }
         }
 
-        return ['success' => false, 'error' => 'User tidak ditemukan.'];
+        $requester = session('mata_user')['username'] ?? 'superadmin';
+        $gasRes = $this->callGoogleAppsScript('updateUser', [
+            'requester' => $requester,
+            'username' => $targetUser['username'],
+            'password' => $uPass,
+            'role' => $uRole,
+            'nama' => $uNama,
+        ]);
+        if ($gasRes !== null && !($gasRes['success'] ?? false)) {
+            return ['success' => false, 'error' => $gasRes['error'] ?? 'Gagal memperbarui akun di Google Sheet.'];
+        }
+
+        $updatedRecord = null;
+        foreach ($users as &$u) {
+            if (strtolower($u['username']) === $targetKey) {
+                if ($uPass !== '') {
+                    $u['password'] = $this->hashPassword($uPass);
+                    $u['isHashed'] = true;
+                }
+                $u['role'] = $uRole;
+                if ($uNama !== '') {
+                    $u['nama'] = $uNama;
+                }
+                $updatedRecord = $u;
+                break;
+            }
+        }
+        unset($u);
+
+        $this->saveUsers($users);
+
+        $overrides = $this->loadUserOverrides();
+        if ($gasRes !== null && ($gasRes['success'] ?? false)) {
+            unset($overrides['updated'][$targetKey]);
+        } elseif ($updatedRecord) {
+            $overrides['updated'][$targetKey] = $updatedRecord;
+        }
+        $this->saveUserOverrides($overrides);
+
+        return ['success' => true, 'synced_to_sheet' => ($gasRes !== null)];
     }
 
     /**
@@ -623,15 +815,56 @@ class GasBridgeController extends Controller
      */
     protected function deleteUser(string $username): array
     {
-        if (strtolower(trim($username)) === 'superadmin') {
+        $target = trim($username);
+        $targetKey = strtolower($target);
+        if ($targetKey === '' || $targetKey === 'superadmin') {
             return ['success' => false, 'error' => 'Akun superadmin utama tidak dapat dihapus.'];
         }
 
-        $users = $this->loadUsers();
-        $filtered = array_filter($users, fn ($u) => strtolower($u['username']) !== strtolower(trim($username)));
+        $sessionUser = session('mata_user')['username'] ?? 'superadmin';
+        if ($targetKey === strtolower(trim((string) $sessionUser))) {
+            return ['success' => false, 'error' => 'Tidak bisa menghapus akun yang sedang Anda gunakan sendiri.'];
+        }
 
+        $users = $this->loadUsers(forceGoogleSync: true);
+        $targetUser = null;
+        foreach ($users as $u) {
+            if (strtolower($u['username']) === $targetKey) {
+                $targetUser = $u;
+                break;
+            }
+        }
+        if (!$targetUser) {
+            return ['success' => false, 'error' => 'Akun tidak ditemukan.'];
+        }
+        if (($targetUser['role'] ?? 'user') === 'superadmin') {
+            $superCount = count(array_filter($users, fn ($u) => ($u['role'] ?? 'user') === 'superadmin' && ($u['status'] ?? 'aktif') !== 'pending'));
+            if ($superCount <= 1) {
+                return ['success' => false, 'error' => 'Tidak bisa menghapus Superadmin terakhir yang tersisa.'];
+            }
+        }
+
+        $gasRes = $this->callGoogleAppsScript('deleteUser', [
+            'requester' => $sessionUser,
+            'username' => $targetUser['username'],
+        ]);
+        if ($gasRes !== null && !($gasRes['success'] ?? false)) {
+            return ['success' => false, 'error' => $gasRes['error'] ?? 'Gagal menghapus akun di Google Sheet.'];
+        }
+
+        $filtered = array_filter($users, fn ($u) => strtolower($u['username']) !== $targetKey);
         $this->saveUsers(array_values($filtered));
-        return ['success' => true];
+
+        $overrides = $this->loadUserOverrides();
+        unset($overrides['updated'][$targetKey]);
+        if ($gasRes !== null && ($gasRes['success'] ?? false)) {
+            unset($overrides['deleted'][$targetKey]);
+        } else {
+            $overrides['deleted'][$targetKey] = time();
+        }
+        $this->saveUserOverrides($overrides);
+
+        return ['success' => true, 'synced_to_sheet' => ($gasRes !== null)];
     }
 
     /**
@@ -639,43 +872,67 @@ class GasBridgeController extends Controller
      */
     protected function requestAccess(string $csdm, string $nama, string $password): array
     {
-        $users = $this->loadUsers();
         $uName = trim($csdm);
+        $uNama = trim($nama) ?: $uName;
+        $uPass = trim($password);
 
-        if ($uName === '' || $password === '') {
+        if ($uName === '' || $uPass === '') {
             return ['success' => false, 'error' => 'CSDM dan Password wajib diisi.'];
         }
 
+        $users = $this->loadUsers(forceGoogleSync: true);
         foreach ($users as $u) {
             if (strtolower($u['username']) === strtolower($uName)) {
                 return ['success' => false, 'error' => 'CSDM/Username sudah terdaftar atau menunggu persetujuan.'];
             }
         }
 
-        $users[] = [
+        $gasRes = $this->callGoogleAppsScript('requestAccess', [
+            'csdm' => $uName,
+            'nama' => $uNama,
+            'password' => $uPass,
+        ]);
+        if ($gasRes !== null && !($gasRes['success'] ?? false)) {
+            return ['success' => false, 'error' => $gasRes['error'] ?? 'Gagal mengirim permohonan akses.'];
+        }
+
+        $pendingUser = [
             'username' => $uName,
-            'password' => $this->hashPassword($password),
+            'password' => $this->hashPassword($uPass),
             'role' => 'user',
             'status' => 'pending',
-            'nama' => trim($nama) ?: $uName,
+            'nama' => $uNama,
+            'isHashed' => true,
         ];
-
+        $users[] = $pendingUser;
         $this->saveUsers($users);
-        return ['success' => true];
+
+        $overrides = $this->loadUserOverrides();
+        $key = strtolower($uName);
+        unset($overrides['deleted'][$key]);
+        if ($gasRes !== null && ($gasRes['success'] ?? false)) {
+            unset($overrides['updated'][$key]);
+        } else {
+            $overrides['updated'][$key] = $pendingUser;
+        }
+        $this->saveUserOverrides($overrides);
+
+        return ['success' => true, 'synced_to_sheet' => ($gasRes !== null)];
     }
 
     /**
-     * Ambil permohonan akses yang masih pending
+     * Ambil permohonan akses yang masih pending (sinkron dari Google Sheet)
      */
     protected function getPendingRequests(): array
     {
-        $users = $this->loadUsers();
+        $users = $this->loadUsers(forceGoogleSync: true);
         $pending = array_filter($users, fn ($u) => ($u['status'] ?? '') === 'pending');
 
         $requests = array_map(function ($u) {
             return [
                 'id' => $u['username'],
                 'csdm' => $u['username'],
+                'username' => $u['username'],
                 'nama' => $u['nama'] ?? $u['username'],
                 'role' => $u['role'] ?? 'user',
                 'status' => 'pending',
@@ -686,35 +943,140 @@ class GasBridgeController extends Controller
     }
 
     /**
-     * Setujui permohonan akses
+     * Setujui permohonan akses (Approve)
      */
     protected function approveRequest(string $id): array
     {
-        $users = $this->loadUsers();
-        $found = false;
+        $targetKey = strtolower(trim($id));
+        if ($targetKey === '') {
+            return ['success' => false, 'error' => 'Username permintaan tidak valid.'];
+        }
 
-        foreach ($users as &$u) {
-            if (strtolower($u['username']) === strtolower(trim($id))) {
-                $u['status'] = 'aktif';
-                $found = true;
+        $users = $this->loadUsers(forceGoogleSync: true);
+        $targetUser = null;
+        foreach ($users as $u) {
+            if (strtolower($u['username']) === $targetKey) {
+                $targetUser = $u;
                 break;
             }
         }
-
-        if ($found) {
-            $this->saveUsers($users);
-            return ['success' => true];
+        if (!$targetUser) {
+            return ['success' => false, 'error' => 'Permintaan tidak ditemukan.'];
         }
 
-        return ['success' => false, 'error' => 'Permintaan tidak ditemukan.'];
+        $requester = session('mata_user')['username'] ?? 'superadmin';
+        $gasRes = $this->callGoogleAppsScript('approveUser', [
+            'requester' => $requester,
+            'username' => $targetUser['username'],
+        ]);
+        if ($gasRes !== null && !($gasRes['success'] ?? false)) {
+            return ['success' => false, 'error' => $gasRes['error'] ?? 'Gagal menyetujui permintaan di Google Sheet.'];
+        }
+
+        $updatedRecord = null;
+        foreach ($users as &$u) {
+            if (strtolower($u['username']) === $targetKey) {
+                $u['status'] = 'aktif';
+                $updatedRecord = $u;
+                break;
+            }
+        }
+        unset($u);
+        $this->saveUsers($users);
+
+        $overrides = $this->loadUserOverrides();
+        if ($gasRes !== null && ($gasRes['success'] ?? false)) {
+            unset($overrides['updated'][$targetKey]);
+        } elseif ($updatedRecord) {
+            $overrides['updated'][$targetKey] = $updatedRecord;
+        }
+        $this->saveUserOverrides($overrides);
+
+        return ['success' => true, 'synced_to_sheet' => ($gasRes !== null)];
     }
 
     /**
-     * Tolak permohonan akses
+     * Setujui semua permohonan akses yang pending sekaligus
+     */
+    protected function approveAllPendingUsers(): array
+    {
+        $users = $this->loadUsers(forceGoogleSync: true);
+        $pendingCount = count(array_filter($users, fn ($u) => ($u['status'] ?? '') === 'pending'));
+        if ($pendingCount === 0) {
+            return ['success' => false, 'error' => 'Tidak ada permintaan yang menunggu persetujuan.'];
+        }
+
+        $requester = session('mata_user')['username'] ?? 'superadmin';
+        $gasRes = $this->callGoogleAppsScript('approveAllPendingUsers', [
+            'requester' => $requester,
+        ]);
+        if ($gasRes !== null && !($gasRes['success'] ?? false)) {
+            return ['success' => false, 'error' => $gasRes['error'] ?? 'Gagal menyetujui semua permintaan.'];
+        }
+
+        $overrides = $this->loadUserOverrides();
+        foreach ($users as &$u) {
+            if (($u['status'] ?? '') === 'pending') {
+                $u['status'] = 'aktif';
+                $key = strtolower($u['username']);
+                if ($gasRes !== null && ($gasRes['success'] ?? false)) {
+                    unset($overrides['updated'][$key]);
+                } else {
+                    $overrides['updated'][$key] = $u;
+                }
+            }
+        }
+        unset($u);
+        $this->saveUsers($users);
+        $this->saveUserOverrides($overrides);
+
+        return ['success' => true, 'count' => $pendingCount, 'synced_to_sheet' => ($gasRes !== null)];
+    }
+
+    /**
+     * Tolak permohonan akses (Decline)
      */
     protected function rejectRequest(string $id): array
     {
-        return $this->deleteUser($id);
+        $targetKey = strtolower(trim($id));
+        if ($targetKey === '') {
+            return ['success' => false, 'error' => 'Username permintaan tidak valid.'];
+        }
+
+        $users = $this->loadUsers(forceGoogleSync: true);
+        $targetUser = null;
+        foreach ($users as $u) {
+            if (strtolower($u['username']) === $targetKey) {
+                $targetUser = $u;
+                break;
+            }
+        }
+        if (!$targetUser) {
+            return ['success' => false, 'error' => 'Permintaan tidak ditemukan.'];
+        }
+
+        $requester = session('mata_user')['username'] ?? 'superadmin';
+        $gasRes = $this->callGoogleAppsScript('rejectUser', [
+            'requester' => $requester,
+            'username' => $targetUser['username'],
+        ]);
+        if ($gasRes !== null && !($gasRes['success'] ?? false)) {
+            return ['success' => false, 'error' => $gasRes['error'] ?? 'Gagal menolak permintaan di Google Sheet.'];
+        }
+
+        $filtered = array_filter($users, fn ($u) => strtolower($u['username']) !== $targetKey);
+        $this->saveUsers(array_values($filtered));
+
+        $overrides = $this->loadUserOverrides();
+        unset($overrides['updated'][$targetKey]);
+        if ($gasRes !== null && ($gasRes['success'] ?? false)) {
+            unset($overrides['deleted'][$targetKey]);
+        } else {
+            $overrides['deleted'][$targetKey] = time();
+        }
+        $this->saveUserOverrides($overrides);
+
+        return ['success' => true, 'synced_to_sheet' => ($gasRes !== null)];
     }
 
     /**

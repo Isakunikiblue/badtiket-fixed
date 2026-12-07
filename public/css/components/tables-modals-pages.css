@@ -12,6 +12,29 @@
   background: var(--surface);
 }
 
+#page-user-management .mata-table-wrap {
+  max-height: calc(100vh - 235px);
+  min-height: 480px;
+}
+
+#page-user-management #pendingRequestsCard .mata-table-wrap {
+  max-height: 300px;
+  min-height: 0;
+}
+
+#page-activity-log .mata-table-wrap {
+  max-height: calc(100vh - 245px);
+  min-height: 460px;
+}
+
+@media (max-width: 767.98px) {
+  #page-user-management .mata-table-wrap,
+  #page-activity-log .mata-table-wrap {
+    max-height: 560px;
+    min-height: 320px;
+  }
+}
+
 .mata-table {
   width: 100%;
   border-collapse: collapse;
