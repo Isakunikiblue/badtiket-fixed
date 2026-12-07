@@ -20,18 +20,44 @@ class GoogleSheetService
 
     /**
      * Mendapatkan data gabungan Fixed dan Mobile dengan Smart Caching
+     * (mendukung fallback cache file /tmp saat CACHE_STORE=array di Vercel Serverless)
      */
     public function getDashboardData(bool $forceRefresh = false): array
     {
         $cacheKey = 'mata_dashboard_dataset_v1';
+        $tmpCacheFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'mata_dashboard_dataset_v1.json';
+        $useTmpFallback = config('cache.default') === 'array';
 
         if ($forceRefresh) {
             Cache::forget($cacheKey);
+            if (is_file($tmpCacheFile)) {
+                @unlink($tmpCacheFile);
+            }
         }
 
-        return Cache::remember($cacheKey, $this->cacheTtl, function () {
+        if ($useTmpFallback && !$forceRefresh && is_file($tmpCacheFile)) {
+            $raw = @file_get_contents($tmpCacheFile);
+            if ($raw !== false) {
+                $decoded = json_decode($raw, true);
+                if (is_array($decoded) && ($decoded['expires_at'] ?? 0) > time() && isset($decoded['payload'])) {
+                    return $decoded['payload'];
+                }
+            }
+        }
+
+        $data = Cache::remember($cacheKey, $this->cacheTtl, function () {
             return $this->fetchFromSource();
         });
+
+        if ($useTmpFallback && !empty($data) && (!empty($data['fixed']['rawRecords']) || !empty($data['mobile']['rawRecords']))) {
+            @file_put_contents(
+                $tmpCacheFile,
+                json_encode(['expires_at' => time() + $this->cacheTtl, 'payload' => $data]),
+                LOCK_EX
+            );
+        }
+
+        return $data;
     }
 
     /**
@@ -40,6 +66,14 @@ class GoogleSheetService
     public function clearCache(): void
     {
         Cache::forget('mata_dashboard_dataset_v1');
+        $tmpCacheFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'mata_dashboard_dataset_v1.json';
+        if (is_file($tmpCacheFile)) {
+            @unlink($tmpCacheFile);
+        }
+        $tgCacheFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'mata_tg_views_v1.json';
+        if (is_file($tgCacheFile)) {
+            @unlink($tgCacheFile);
+        }
     }
 
     /**

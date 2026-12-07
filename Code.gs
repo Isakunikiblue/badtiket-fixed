@@ -885,19 +885,21 @@ function testTelegramConnection() {
  * 1. Pengecekan inputan tiket di hari ini
  * 2. Period Comparison (MTD MoM): Rentang tanggal 1–X bulan ini vs 1–X bulan lalu
  */
-function generateTelegramMtdReport(unitFilter) {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const tz = Session.getScriptTimeZone();
-  const sortAlphaNum = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
-  
-  const sheetFixed = ss.getSheetByName('Data');
-  const sheetMobile = ss.getSheetByName('Data2');
-  
-  const fixedRecs = sheetFixed ? extractSheetRecords_(sheetFixed, tz, sortAlphaNum).rawRecords : [];
-  const mobileRecs = sheetMobile ? extractSheetRecords_(sheetMobile, tz, sortAlphaNum).rawRecords : [];
+/**
+ * Membangun payload pesan + tombol inline untuk unit tertentu (format 1 blok copy + Kategori Bersih penuh)
+ */
+function buildTelegramReportPayload_(fixedRecs, mobileRecs, unitFilter) {
   const allRecords = fixedRecs.concat(mobileRecs);
-
   const CANONICAL_UNITS = ['CC SEMARANG', 'CC BANDUNG', 'ECARE SEMARANG', 'ECARE BANDUNG'];
+  const CANONICAL_CATS = [
+    { key: 'KIP TIDAK SESUAI', label: 'KIP tidak sesuai' },
+    { key: 'MANDATORY TICKET', label: 'Mandatory ticket' },
+    { key: 'CASE TIDAK PERLU DIESKALASI', label: 'Case tidak perlu dieskalasi' },
+    { key: 'SALAH TUJUAN', label: 'Salah tujuan' },
+    { key: 'DOUBLE TICKET', label: 'Double ticket' },
+    { key: 'PENGGUNAAN NOMER DUMMY', label: 'Penggunaan nomer dummy' }
+  ];
+
   const normUnitFilter = String(unitFilter || 'ALL').trim().toUpperCase();
   const activeUnit = CANONICAL_UNITS.indexOf(normUnitFilter) !== -1 ? normUnitFilter : 'ALL';
 
@@ -909,41 +911,55 @@ function generateTelegramMtdReport(unitFilter) {
   const todayShortName = shortMonths[today.getMonth()];
   const todayYear = String(today.getFullYear());
 
-  // 2. Kalkulasi Period Comparison (MTD Comparison sesuai Dashboard MATA: Semua temuan awal + info Bersih)
+  const normMonth = function(raw) {
+    const s = String(raw || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!s) return '';
+    if (s.indexOf('JAN') === 0 || s === '1' || s === '01') return 'JANUARI';
+    if (s.indexOf('FEB') === 0 || s.indexOf('PEB') === 0 || s === '2' || s === '02') return 'FEBRUARI';
+    if (s.indexOf('MAR') === 0 || s === '3' || s === '03') return 'MARET';
+    if (s.indexOf('APR') === 0 || s === '4' || s === '04') return 'APRIL';
+    if (s === 'MEI' || s === 'MAY' || s === '5' || s === '05') return 'MEI';
+    if (s.indexOf('JUN') === 0 || s === '6' || s === '06') return 'JUNI';
+    if (s.indexOf('JUL') === 0 || s === '7' || s === '07') return 'JULI';
+    if (s.indexOf('AGU') === 0 || s.indexOf('AUG') === 0 || s === '8' || s === '08') return 'AGUSTUS';
+    if (s.indexOf('SEP') === 0 || s === '9' || s === '09') return 'SEPTEMBER';
+    if (s.indexOf('OKT') === 0 || s.indexOf('OCT') === 0 || s === '10') return 'OKTOBER';
+    if (s.indexOf('NOV') === 0 || s === '11') return 'NOVEMBER';
+    if (s.indexOf('DES') === 0 || s.indexOf('DEC') === 0 || s === '12') return 'DESEMBER';
+    return String(raw || '').trim().toUpperCase();
+  };
+
+  const targetMtdPool = fixedRecs.length > 0 ? fixedRecs : allRecords;
   const monthsInDataset = [];
   const monthSet = new Set();
-  allRecords.forEach(function(r) {
-    const b = String(r[1] || '').trim().toUpperCase();
+  targetMtdPool.forEach(function(r) {
+    const b = normMonth(r[1]);
     if (b && !monthSet.has(b)) {
       monthSet.add(b);
       monthsInDataset.push(b);
     }
   });
-  
-  let currMonth = todayMonthName;
-  let prevMonth = today.getMonth() > 0 ? monthNames[today.getMonth() - 1] : 'DESEMBER';
-
   monthsInDataset.sort(function(a, b) {
     return monthNames.indexOf(a) - monthNames.indexOf(b);
   });
 
+  let currMonth = todayMonthName;
+  let prevMonth = today.getMonth() > 0 ? monthNames[today.getMonth() - 1] : 'DESEMBER';
   if (!monthSet.has(currMonth) && monthsInDataset.length > 0) {
     currMonth = monthsInDataset[monthsInDataset.length - 1];
     const currPos = monthNames.indexOf(currMonth);
     prevMonth = currPos > 0 ? monthNames[currPos - 1] : (monthsInDataset.length > 1 ? monthsInDataset[monthsInDataset.length - 2] : '');
   }
-  
-  // Cari cut-off tanggal tertinggi pada currMonth (utamakan dataset Fixed)
-  const targetMtdPool = fixedRecs.length > 0 ? fixedRecs : allRecords;
+
   let maxDay = 0;
   targetMtdPool.forEach(function(r) {
-    if (String(r[1] || '').trim().toUpperCase() === currMonth) {
+    if (normMonth(r[1]) === currMonth) {
       const d = parseInt(r[0], 10);
       if (!isNaN(d) && d > maxDay) maxDay = d;
     }
   });
   if (maxDay === 0) maxDay = todayDay;
-  
+
   const isNotSanggahan = function(r) {
     return !String(r[14] || '').toUpperCase().includes('SANGGAHAN DITERIMA');
   };
@@ -952,25 +968,24 @@ function generateTelegramMtdReport(unitFilter) {
     if (activeUnit === 'ALL') return CANONICAL_UNITS.indexOf(u) !== -1;
     return u === activeUnit;
   };
-  
   const isCurrMtd = function(r) {
-    const bln = String(r[1] || '').trim().toUpperCase();
     const d = parseInt(r[0], 10);
-    return bln === currMonth && !isNaN(d) && d <= maxDay && matchActiveUnit(r);
+    return normMonth(r[1]) === currMonth && !isNaN(d) && d >= 1 && d <= maxDay && matchActiveUnit(r);
   };
   const isPrevMtd = function(r) {
-    const bln = String(r[1] || '').trim().toUpperCase();
     const d = parseInt(r[0], 10);
-    return bln === prevMonth && !isNaN(d) && d <= maxDay && matchActiveUnit(r);
+    return normMonth(r[1]) === prevMonth && !isNaN(d) && d >= 1 && d <= maxDay && matchActiveUnit(r);
   };
-  
+
   const currMtdRecords = targetMtdPool.filter(isCurrMtd);
   const prevMtdRecords = targetMtdPool.filter(isPrevMtd);
   const currCount = currMtdRecords.length;
   const prevCount = prevMtdRecords.length;
-  const currNet = currMtdRecords.filter(isNotSanggahan).length;
-  const prevNet = prevMtdRecords.filter(isNotSanggahan).length;
-  
+  const currMtdClean = currMtdRecords.filter(isNotSanggahan);
+  const prevMtdClean = prevMtdRecords.filter(isNotSanggahan);
+  const currNet = currMtdClean.length;
+  const prevNet = prevMtdClean.length;
+
   const diffCount = currCount - prevCount;
   const pctDiff = prevCount > 0 ? Math.round((diffCount / prevCount) * 100) : (currCount > 0 ? 100 : 0);
   const trendIcon = diffCount < 0 ? '🟢' : (diffCount > 0 ? '🔴' : '🟠');
@@ -982,6 +997,7 @@ function generateTelegramMtdReport(unitFilter) {
   };
   const cShort = formatMonthShort(currMonth);
   const pShort = formatMonthShort(prevMonth);
+
   const padRight = function(str, len) {
     const s = String(str || '');
     return s.length >= len ? s.substring(0, len) : s + ' '.repeat(len - s.length);
@@ -990,38 +1006,49 @@ function generateTelegramMtdReport(unitFilter) {
     const s = String(val);
     return s.length >= len ? s : ' '.repeat(len - s.length) + s;
   };
-  const shortCatLabel = function(cat) {
-    const c = String(cat || 'LAINNYA').trim().toUpperCase();
-    if (c === 'KIP TIDAK SESUAI') return 'KIP TDK SESUAI';
-    if (c === 'MANDATORY TICKET') return 'MANDATORY TKT';
-    if (c === 'CASE TIDAK PERLU DIESKALASI') return 'TDK ESKALASI';
-    if (c === 'SALAH TUJUAN') return 'SALAH TUJUAN';
-    if (c === 'PENGGUNAAN NOMER DUMMY') return 'NOMER DUMMY';
-    if (c === 'DOUBLE TICKET') return 'DOUBLE TICKET';
-    return c.substring(0, 14);
-  };
   const escTgHtml = function(str) {
     return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   };
+  const normCatKey = function(raw) {
+    const u = String(raw || '').trim().toUpperCase();
+    if (!u) return 'LAINNYA';
+    if (u === 'NOMER DUMMY') return 'PENGGUNAAN NOMER DUMMY';
+    return u;
+  };
 
-  // Kategori Breakdown
-  const catCurr = {};
-  const catPrev = {};
-  currMtdRecords.forEach(function(r) {
-    const k = String(r[11] || 'LAINNYA').trim().toUpperCase();
-    catCurr[k] = (catCurr[k] || 0) + 1;
+  // Hitung Kategori BERSIH (sesuai permintaan & angka Bersih pada Dashboard MATA)
+  const catCurrNet = {};
+  const catPrevNet = {};
+  const labelMap = {};
+  CANONICAL_CATS.forEach(function(item, idx) {
+    catCurrNet[item.key] = 0;
+    catPrevNet[item.key] = 0;
+    labelMap[item.key] = { label: item.label, order: idx };
   });
-  prevMtdRecords.forEach(function(r) {
-    const k = String(r[11] || 'LAINNYA').trim().toUpperCase();
-    catPrev[k] = (catPrev[k] || 0) + 1;
-  });
-  const allCatKeys = Array.from(new Set(Object.keys(catCurr).concat(Object.keys(catPrev))));
-  const sortedCats = allCatKeys.sort(function(a, b) {
-    return (catCurr[b] || 0) - (catCurr[a] || 0) || (catPrev[b] || 0) - (catPrev[a] || 0);
-  }).slice(0, 5);
-  const maxCatCurr = Math.max(1, sortedCats.reduce(function(mx, c) { return Math.max(mx, catCurr[c] || 0); }, 0));
 
-  // Unit Breakdown (hanya 4 unit resmi)
+  currMtdClean.forEach(function(r) {
+    const k = normCatKey(r[11]);
+    catCurrNet[k] = (catCurrNet[k] || 0) + 1;
+    if (!labelMap[k]) labelMap[k] = { label: String(r[11] || 'Lainnya').trim(), order: 99 };
+  });
+  prevMtdClean.forEach(function(r) {
+    const k = normCatKey(r[11]);
+    catPrevNet[k] = (catPrevNet[k] || 0) + 1;
+    if (!labelMap[k]) labelMap[k] = { label: String(r[11] || 'Lainnya').trim(), order: 99 };
+  });
+
+  const sortedCatKeys = Object.keys(labelMap).sort(function(a, b) {
+    const cDiff = (catCurrNet[b] || 0) - (catCurrNet[a] || 0);
+    if (cDiff !== 0) return cDiff;
+    const pDiff = (catPrevNet[b] || 0) - (catPrevNet[a] || 0);
+    if (pDiff !== 0) return pDiff;
+    return labelMap[a].order - labelMap[b].order;
+  });
+  const maxCatCurrNet = Math.max(1, sortedCatKeys.reduce(function(mx, k) {
+    return Math.max(mx, catCurrNet[k] || 0);
+  }, 0));
+
+  // Unit Breakdown (4 unit resmi Dashboard MATA)
   const unitCurr = {};
   const unitPrev = {};
   CANONICAL_UNITS.forEach(function(u) { unitCurr[u] = 0; unitPrev[u] = 0; });
@@ -1034,71 +1061,76 @@ function generateTelegramMtdReport(unitFilter) {
     if (unitPrev[u] !== undefined) unitPrev[u]++;
   });
 
+  // Satu blok <pre> utuh agar bisa di-copy sekaligus tanpa terbagi-bagi
   const headerUnitLabel = activeUnit === 'ALL' ? 'ALL UNIT' : activeUnit;
-  let msg = `<b>Laporan Bad tiket \u2013 ${escTgHtml(headerUnitLabel)}</b>\n`;
-  msg += `${todayDay} ${todayShortName} ${todayYear} | Data terakhir: ${maxDay} ${cShort}\n\n`;
+  const lines = [];
+  lines.push(`Laporan Bad tiket \u2013 ${headerUnitLabel}`);
+  lines.push(`${todayDay} ${todayShortName} ${todayYear} | Data terakhir: ${maxDay} ${cShort}`);
+  lines.push('\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500');
 
-  const pRangeLabel = padRight(`${pShort} (1\u2013${maxDay})`, 11);
-  const cRangeLabel = padRight(`${cShort} (1\u2013${maxDay})`, 11);
-  const trenLabel = padRight('Tren', 11);
   const netNotePrev = prevNet !== prevCount ? ` (Bersih ${prevNet})` : '';
   const netNoteCurr = currNet !== currCount ? ` (Bersih ${currNet})` : '';
   const pctStr = prevCount === 0 && currCount > 0 ? 'baru' : `${signStr}${pctDiff}% (${signStr}${diffCount})`;
+  lines.push(`${padRight(`${pShort} (1\u2013${maxDay})`, 11)} ${prevCount} tiket${netNotePrev}`);
+  lines.push(`${padRight(`${cShort} (1\u2013${maxDay})`, 11)} ${currCount} tiket${netNoteCurr}`);
+  lines.push(`${padRight('Tren', 11)} ${trendIcon} ${pctStr}`);
+  lines.push('');
 
-  msg += `<pre>${pRangeLabel} ${prevCount} tiket${netNotePrev}\n`;
-  msg += `${cRangeLabel} ${currCount} tiket${netNoteCurr}\n`;
-  msg += `${trenLabel} ${trendIcon} ${pctStr}</pre>\n\n`;
+  lines.push(`KATEGORI BERSIH (${pShort} \u2192 ${cShort})`);
+  sortedCatKeys.forEach(function(catKey) {
+    const cVal = catCurrNet[catKey] || 0;
+    const pVal = catPrevNet[catKey] || 0;
+    const diff = cVal - pVal;
+    const dot = diff < 0 ? '🟢' : (diff > 0 ? '🔴' : '🟠');
+    let deltaTxt = '0%';
+    let diffNote = '';
+    if (pVal === 0 && cVal > 0) {
+      deltaTxt = 'baru';
+      diffNote = ` (+${cVal})`;
+    } else if (pVal > 0) {
+      const p = Math.round((diff / pVal) * 100);
+      deltaTxt = (p > 0 ? '+' : '') + p + '%';
+      diffNote = diff !== 0 ? ` (${diff > 0 ? '+' : ''}${diff})` : '';
+    }
+    let bar = '';
+    if (cVal > 0) {
+      const len = Math.round((cVal / maxCatCurrNet) * 5);
+      bar = len > 0 ? '█'.repeat(len) : '▏';
+    }
+    lines.push(`${dot} ${labelMap[catKey].label}`);
+    lines.push(`   ${padLeft(pVal, 3)} \u2192 ${padLeft(cVal, 3)}  ${padRight(bar, 5)}  ${padLeft(deltaTxt, 5)}${diffNote}`);
+  });
 
-  if (sortedCats.length > 0) {
-    msg += `<b>Kategori (${pShort} \u2192 ${cShort})</b>\n<pre>`;
-    sortedCats.forEach(function(cat) {
-      const cVal = catCurr[cat] || 0;
-      const pVal = catPrev[cat] || 0;
-      const diff = cVal - pVal;
-      const dot = diff < 0 ? '🟢' : (diff > 0 ? '🔴' : '🟠');
-      let deltaTxt = '0';
-      if (pVal === 0 && cVal > 0) deltaTxt = 'baru';
-      else if (pVal > 0) {
-        const p = Math.round((diff / pVal) * 100);
-        deltaTxt = (p > 0 ? '+' : '') + p + '%';
-      }
-      let bar = '';
-      if (cVal > 0) {
-        const len = Math.round((cVal / maxCatCurr) * 5);
-        bar = len > 0 ? '█'.repeat(len) : '▏';
-      }
-      msg += `${dot} ${padRight(shortCatLabel(cat), 14)} ${padLeft(pVal, 4)} \u2192 ${padLeft(cVal, 4)}  ${padRight(bar, 5)} ${padLeft(deltaTxt, 5)}\n`;
-    });
-    msg += `</pre>\n`;
-
-    const topCat = sortedCats[0];
-    const topCVal = catCurr[topCat] || 0;
-    const topPVal = catPrev[topCat] || 0;
-    const topShare = currCount > 0 ? Math.round((topCVal / currCount) * 100) : 0;
+  if (sortedCatKeys.length > 0) {
+    const topKey = sortedCatKeys[0];
+    const topCVal = catCurrNet[topKey] || 0;
+    const topPVal = catPrevNet[topKey] || 0;
+    const topShare = currNet > 0 ? Math.round((topCVal / currNet) * 100) : 0;
     const topDiff = topCVal - topPVal;
     const topSign = topDiff >= 0 ? '+' : '';
-    msg += `<i>${escTgHtml(topCat)} = ${topShare}% dari bad tiket (${topSign}${topDiff} vs ${pShort})</i>\n\n`;
+    lines.push('');
+    lines.push(`${labelMap[topKey].label} = ${topShare}% dari bersih (${topSign}${topDiff} vs ${pShort})`);
   }
 
   if (activeUnit === 'ALL') {
-    msg += `<b>Per Unit (${pShort} \u2192 ${cShort})</b>\n<pre>`;
+    lines.push('');
+    lines.push(`PER UNIT (${pShort} \u2192 ${cShort})`);
     CANONICAL_UNITS.forEach(function(u) {
       const cVal = unitCurr[u] || 0;
       const pVal = unitPrev[u] || 0;
       const diff = cVal - pVal;
       const dot = diff < 0 ? '🟢' : (diff > 0 ? '🔴' : '🟠');
-      let deltaTxt = '0';
+      let deltaTxt = '0%';
       if (pVal === 0 && cVal > 0) deltaTxt = 'baru';
       else if (pVal > 0) {
         const p = Math.round((diff / pVal) * 100);
         deltaTxt = (p > 0 ? '+' : '') + p + '%';
       }
-      msg += `${dot} ${padRight(u, 15)} ${padLeft(pVal, 4)} \u2192 ${padLeft(cVal, 4)}  ${padLeft(deltaTxt, 6)}\n`;
+      lines.push(`${dot} ${padRight(u, 15)} ${padLeft(pVal, 3)} \u2192 ${padLeft(cVal, 3)}  ${padLeft(deltaTxt, 5)}`);
     });
-    msg += `</pre>\n`;
   }
 
-  msg += `🔗 <a href="https://dashboard-mata.vercel.app">Buka Dashboard MATA</a>`;
+  const msg = `<pre>${escTgHtml(lines.join('\n'))}</pre>\n🔗 <a href="https://dashboard-mata.vercel.app">Buka Dashboard MATA</a>`;
 
   const btnLbl = function(code, label) { return (activeUnit === code ? '✓ ' : '') + label; };
   const replyMarkup = {
@@ -1110,16 +1142,58 @@ function generateTelegramMtdReport(unitFilter) {
       ],
       [
         { text: btnLbl('ECARE SEMARANG', 'ECARE Semarang'), callback_data: 'mata_unit:ECARE SEMARANG' },
-        { text: btnLbl('ECARE BANDUNG', 'ECARE BANDUNG'), callback_data: 'mata_unit:ECARE BANDUNG' }
-      ],
-      [
-        { text: 'Grafik', callback_data: 'mata_chart:' + activeUnit },
-        { text: 'Refresh', callback_data: 'mata_refresh:' + activeUnit }
+        { text: btnLbl('ECARE BANDUNG', 'ECARE Bandung'), callback_data: 'mata_unit:ECARE Bandung' }
       ]
     ]
   };
 
-  return sendTelegramMessage(msg, 'HTML', replyMarkup);
+  return { text: msg, reply_markup: replyMarkup, activeUnit: activeUnit };
+}
+
+/**
+ * Menghasilkan dan mengirimkan laporan Telegram serta pre-warm seluruh filter unit ke Vercel webhook cache
+ */
+function generateTelegramMtdReport(unitFilter) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const tz = Session.getScriptTimeZone();
+  const sortAlphaNum = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
+
+  const sheetFixed = ss.getSheetByName('Data');
+  const sheetMobile = ss.getSheetByName('Data2');
+
+  const fixedRecs = sheetFixed ? extractSheetRecords_(sheetFixed, tz, sortAlphaNum).rawRecords : [];
+  const mobileRecs = sheetMobile ? extractSheetRecords_(sheetMobile, tz, sortAlphaNum).rawRecords : [];
+
+  const targetPayload = buildTelegramReportPayload_(fixedRecs, mobileRecs, unitFilter);
+  const sendRes = sendTelegramMessage(targetPayload.text, 'HTML', targetPayload.reply_markup);
+
+  // Pre-warm seluruh variasi unit ke Vercel /tmp cache agar perpindahan tombol unit di Telegram instan
+  try {
+    if (typeof Utilities !== 'undefined' && typeof Utilities.computeHmacSha256Signature === 'function') {
+      const props = PropertiesService.getScriptProperties();
+      const token = props.getProperty('TELEGRAM_BOT_TOKEN') || TELEGRAM_CONFIG.BOT_TOKEN;
+      if (token) {
+        const allUnits = ['ALL', 'CC SEMARANG', 'CC BANDUNG', 'ECARE SEMARANG', 'ECARE BANDUNG'];
+        const views = {};
+        allUnits.forEach(function(u) {
+          const built = (u === targetPayload.activeUnit) ? targetPayload : buildTelegramReportPayload_(fixedRecs, mobileRecs, u);
+          views[u] = { text: built.text, reply_markup: built.reply_markup };
+        });
+        const sigBytes = Utilities.computeHmacSha256Signature('mata_tg_prewarm', token);
+        const sigHex = sigBytes.map(function(b) { return ('0' + (b & 0xFF).toString(16)).slice(-2); }).join('');
+        UrlFetchApp.fetch('https://dashboard-mata.vercel.app/mata-api/telegram-webhook', {
+          method: 'post',
+          contentType: 'application/json',
+          payload: JSON.stringify({ prewarm: { sig: sigHex, views: views } }),
+          muteHttpExceptions: true
+        });
+      }
+    }
+  } catch (e) {
+    Logger.log('Prewarm Vercel telegram views skipped: ' + e.toString());
+  }
+
+  return sendRes;
 }
 
 /**

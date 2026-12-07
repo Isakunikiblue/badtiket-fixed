@@ -1304,18 +1304,63 @@ class GasBridgeController extends Controller
     }
 
     /**
-     * Bangun payload laporan Telegram MTD (format mockup monospace selaras Dashboard MATA + inline keyboard interaktif)
+     * File path cache /tmp untuk 5 variasi unit Telegram (sangat ringan ~5 KB, bypass CACHE_STORE=array Vercel)
      */
-    protected function buildTelegramReportPayload(string $unitFilter = 'ALL', bool $forceRefresh = false): array
+    protected function telegramViewsCachePath(): string
     {
-        $data = $this->sheetService->getDashboardData($forceRefresh);
+        return sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'mata_tg_views_v1.json';
+    }
+
+    /**
+     * Ambil seluruh 5 variasi unit dari /tmp cache jika masih segar
+     */
+    protected function readCachedTelegramViews(): ?array
+    {
+        $path = $this->telegramViewsCachePath();
+        if (!is_file($path)) {
+            return null;
+        }
+        $raw = @file_get_contents($path);
+        if ($raw === false) {
+            return null;
+        }
+        $decoded = json_decode($raw, true);
+        if (!is_array($decoded) || ($decoded['expires_at'] ?? 0) <= time() || empty($decoded['views']) || !is_array($decoded['views'])) {
+            return null;
+        }
+        return $decoded['views'];
+    }
+
+    /**
+     * Simpan bundle 5 variasi unit Telegram ke /tmp cache (default 15 menit)
+     */
+    protected function writeCachedTelegramViews(array $views, int $ttl = 900): void
+    {
+        @file_put_contents(
+            $this->telegramViewsCachePath(),
+            json_encode(['expires_at' => time() + $ttl, 'views' => $views], JSON_UNESCAPED_UNICODE),
+            LOCK_EX
+        );
+    }
+
+    /**
+     * Bangun sekaligus 5 variasi unit Telegram dari dataset dalam sekali pass (1 blok copy utuh + Kategori Bersih penuh)
+     */
+    protected function computeAllTelegramUnitViews(array $data): array
+    {
         $fixed = $data['fixed']['rawRecords'] ?? [];
         $mobile = $data['mobile']['rawRecords'] ?? [];
         $all = array_merge($fixed, $mobile);
 
         $canonicalUnits = ['CC SEMARANG', 'CC BANDUNG', 'ECARE SEMARANG', 'ECARE BANDUNG'];
-        $normUnitFilter = strtoupper(trim($unitFilter ?: 'ALL'));
-        $activeUnit = in_array($normUnitFilter, $canonicalUnits, true) ? $normUnitFilter : 'ALL';
+        $canonicalCats = [
+            ['key' => 'KIP TIDAK SESUAI', 'label' => 'KIP tidak sesuai'],
+            ['key' => 'MANDATORY TICKET', 'label' => 'Mandatory ticket'],
+            ['key' => 'CASE TIDAK PERLU DIESKALASI', 'label' => 'Case tidak perlu dieskalasi'],
+            ['key' => 'SALAH TUJUAN', 'label' => 'Salah tujuan'],
+            ['key' => 'DOUBLE TICKET', 'label' => 'Double ticket'],
+            ['key' => 'PENGGUNAAN NOMER DUMMY', 'label' => 'Penggunaan nomer dummy'],
+        ];
 
         $now = now()->timezone('Asia/Jakarta');
         $todayDay = (int) $now->format('j');
@@ -1372,37 +1417,6 @@ class GasBridgeController extends Controller
         }
         if ($maxDay === 0) $maxDay = $todayDay;
 
-        $isNotSgh = fn($r) => !str_contains(strtoupper((string) ($r[14] ?? '')), 'SANGGAHAN DITERIMA');
-        $matchActiveUnit = function ($r) use ($activeUnit, $canonicalUnits) {
-            $u = strtoupper(trim((string) ($r[9] ?? '')));
-            if ($activeUnit === 'ALL') {
-                return in_array($u, $canonicalUnits, true);
-            }
-            return $u === $activeUnit;
-        };
-
-        // Semua temuan awal sesuai default Dashboard MATA + hitung net (Bersih)
-        $currMtd = [];
-        $prevMtd = [];
-        foreach ($targetMtdPool as $r) {
-            $d = (int) ($r[0] ?? 0);
-            $m = $normMonth($r[1] ?? '');
-            if ($d >= 1 && $d <= $maxDay && $matchActiveUnit($r)) {
-                if ($m === $currMonth) $currMtd[] = $r;
-                elseif ($m === $prevMonth) $prevMtd[] = $r;
-            }
-        }
-
-        $currCount = count($currMtd);
-        $prevCount = count($prevMtd);
-        $currNet = count(array_filter($currMtd, $isNotSgh));
-        $prevNet = count(array_filter($prevMtd, $isNotSgh));
-
-        $diff = $currCount - $prevCount;
-        $pct = $prevCount > 0 ? (int) round(($diff / $prevCount) * 100) : ($currCount > 0 ? 100 : 0);
-        $trendIcon = $diff < 0 ? '🟢' : ($diff > 0 ? '🔴' : '🟠');
-        $sign = $diff > 0 ? '+' : '';
-
         $formatMonthShort = function (string $m) use ($monthNames, $shortMonths): string {
             $idx = array_search(strtoupper(trim($m)), $monthNames, true);
             return $idx !== false ? $shortMonths[$idx] : mb_substr($m, 0, 3, 'UTF-8');
@@ -1422,158 +1436,224 @@ class GasBridgeController extends Controller
             $w = mb_strlen($s, 'UTF-8');
             return $w >= $len ? $s : str_repeat(' ', $len - $w) . $s;
         };
-        $shortCatLabel = function (string $cat): string {
-            $c = strtoupper(trim($cat ?: 'LAINNYA'));
-            return match ($c) {
-                'KIP TIDAK SESUAI' => 'KIP TDK SESUAI',
-                'MANDATORY TICKET' => 'MANDATORY TKT',
-                'CASE TIDAK PERLU DIESKALASI' => 'TDK ESKALASI',
-                'SALAH TUJUAN' => 'SALAH TUJUAN',
-                'PENGGUNAAN NOMER DUMMY' => 'NOMER DUMMY',
-                'DOUBLE TICKET' => 'DOUBLE TICKET',
-                default => mb_substr($c, 0, 14, 'UTF-8'),
-            };
-        };
         $escTg = fn(string $s): string => htmlspecialchars($s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $normCatKey = function (?string $raw): string {
+            $u = strtoupper(trim((string) ($raw ?? '')));
+            if ($u === '') return 'LAINNYA';
+            if ($u === 'NOMER DUMMY') return 'PENGGUNAAN NOMER DUMMY';
+            return $u;
+        };
 
-        // Kategori breakdown
-        $catsCurr = [];
-        $catsPrev = [];
-        foreach ($currMtd as $r) {
-            $c = strtoupper(trim((string) ($r[11] ?? 'LAINNYA'))) ?: 'LAINNYA';
-            $catsCurr[$c] = ($catsCurr[$c] ?? 0) + 1;
-        }
-        foreach ($prevMtd as $r) {
-            $c = strtoupper(trim((string) ($r[11] ?? 'LAINNYA'))) ?: 'LAINNYA';
-            $catsPrev[$c] = ($catsPrev[$c] ?? 0) + 1;
-        }
-        $allCatKeys = array_unique(array_merge(array_keys($catsCurr), array_keys($catsPrev)));
-        usort($allCatKeys, function ($a, $b) use ($catsCurr, $catsPrev) {
-            return (($catsCurr[$b] ?? 0) <=> ($catsCurr[$a] ?? 0)) ?: (($catsPrev[$b] ?? 0) <=> ($catsPrev[$a] ?? 0));
-        });
-        $sortedCats = array_slice($allCatKeys, 0, 5);
-        $maxCatCurr = max(1, ...array_map(fn($c) => $catsCurr[$c] ?? 0, $sortedCats ?: ['']));
-
-        // Unit breakdown (4 unit resmi)
-        $unitCurr = array_fill_keys($canonicalUnits, 0);
-        $unitPrev = array_fill_keys($canonicalUnits, 0);
-        foreach ($currMtd as $r) {
+        // Pre-filter record curr & prev sekali saja untuk 4 unit resmi
+        $currCanonical = [];
+        $prevCanonical = [];
+        foreach ($targetMtdPool as $r) {
+            $d = (int) ($r[0] ?? 0);
+            if ($d < 1 || $d > $maxDay) continue;
             $u = strtoupper(trim((string) ($r[9] ?? '')));
-            if (isset($unitCurr[$u])) $unitCurr[$u]++;
+            if (!in_array($u, $canonicalUnits, true)) continue;
+            $m = $normMonth($r[1] ?? '');
+            if ($m === $currMonth) $currCanonical[] = $r;
+            elseif ($m === $prevMonth) $prevCanonical[] = $r;
         }
-        foreach ($prevMtd as $r) {
-            $u = strtoupper(trim((string) ($r[9] ?? '')));
-            if (isset($unitPrev[$u])) $unitPrev[$u]++;
-        }
 
-        $headerUnitLabel = $activeUnit === 'ALL' ? 'ALL UNIT' : $activeUnit;
-        $msg = "<b>Laporan Bad tiket \u{2013} " . $escTg($headerUnitLabel) . "</b>\n";
-        $msg .= "{$todayDay} {$todayShortName} {$todayYear} | Data terakhir: {$maxDay} {$cShort}\n\n";
+        $unitTargets = array_merge(['ALL'], $canonicalUnits);
+        $views = [];
 
-        $pRangeLabel = $padRight("{$pShort} (1\u{2013}{$maxDay})", 11);
-        $cRangeLabel = $padRight("{$cShort} (1\u{2013}{$maxDay})", 11);
-        $trenLabel = $padRight('Tren', 11);
-        $netNotePrev = $prevNet !== $prevCount ? " (Bersih {$prevNet})" : '';
-        $netNoteCurr = $currNet !== $currCount ? " (Bersih {$currNet})" : '';
-        $pctStr = ($prevCount === 0 && $currCount > 0) ? 'baru' : "{$sign}{$pct}% ({$sign}{$diff})";
+        foreach ($unitTargets as $activeUnit) {
+            $filterFn = fn($r) => $activeUnit === 'ALL' || strtoupper(trim((string) ($r[9] ?? ''))) === $activeUnit;
+            $currMtd = array_values(array_filter($currCanonical, $filterFn));
+            $prevMtd = array_values(array_filter($prevCanonical, $filterFn));
 
-        $msg .= "<pre>{$pRangeLabel} {$prevCount} tiket{$netNotePrev}\n";
-        $msg .= "{$cRangeLabel} {$currCount} tiket{$netNoteCurr}\n";
-        $msg .= "{$trenLabel} {$trendIcon} {$pctStr}</pre>\n\n";
+            $isNotSgh = fn($r) => !str_contains(strtoupper((string) ($r[14] ?? '')), 'SANGGAHAN DITERIMA');
+            $currCount = count($currMtd);
+            $prevCount = count($prevMtd);
+            $currMtdClean = array_values(array_filter($currMtd, $isNotSgh));
+            $prevMtdClean = array_values(array_filter($prevMtd, $isNotSgh));
+            $currNet = count($currMtdClean);
+            $prevNet = count($prevMtdClean);
 
-        if (count($sortedCats) > 0) {
-            $msg .= "<b>Kategori ({$pShort} \u{2192} {$cShort})</b>\n<pre>";
-            foreach ($sortedCats as $cat) {
-                $cVal = $catsCurr[$cat] ?? 0;
-                $pVal = $catsPrev[$cat] ?? 0;
+            $diff = $currCount - $prevCount;
+            $pct = $prevCount > 0 ? (int) round(($diff / $prevCount) * 100) : ($currCount > 0 ? 100 : 0);
+            $trendIcon = $diff < 0 ? '🟢' : ($diff > 0 ? '🔴' : '🟠');
+            $sign = $diff > 0 ? '+' : '';
+
+            // Hitung seluruh kategori (angka BERSIH, nama persis Dashboard MATA, tanpa singkatan)
+            $catCurrNet = [];
+            $catPrevNet = [];
+            $labelMap = [];
+            foreach ($canonicalCats as $idx => $item) {
+                $catCurrNet[$item['key']] = 0;
+                $catPrevNet[$item['key']] = 0;
+                $labelMap[$item['key']] = ['label' => $item['label'], 'order' => $idx];
+            }
+            foreach ($currMtdClean as $r) {
+                $k = $normCatKey($r[11] ?? '');
+                $catCurrNet[$k] = ($catCurrNet[$k] ?? 0) + 1;
+                if (!isset($labelMap[$k])) {
+                    $labelMap[$k] = ['label' => trim((string) ($r[11] ?? 'Lainnya')) ?: 'Lainnya', 'order' => 99];
+                }
+            }
+            foreach ($prevMtdClean as $r) {
+                $k = $normCatKey($r[11] ?? '');
+                $catPrevNet[$k] = ($catPrevNet[$k] ?? 0) + 1;
+                if (!isset($labelMap[$k])) {
+                    $labelMap[$k] = ['label' => trim((string) ($r[11] ?? 'Lainnya')) ?: 'Lainnya', 'order' => 99];
+                }
+            }
+
+            $sortedCatKeys = array_keys($labelMap);
+            usort($sortedCatKeys, function ($a, $b) use ($catCurrNet, $catPrevNet, $labelMap) {
+                $cDiff = ($catCurrNet[$b] ?? 0) <=> ($catCurrNet[$a] ?? 0);
+                if ($cDiff !== 0) return $cDiff;
+                $pDiff = ($catPrevNet[$b] ?? 0) <=> ($catPrevNet[$a] ?? 0);
+                if ($pDiff !== 0) return $pDiff;
+                return $labelMap[$a]['order'] <=> $labelMap[$b]['order'];
+            });
+            $maxCatCurrNet = max(1, ...array_map(fn($k) => $catCurrNet[$k] ?? 0, $sortedCatKeys));
+
+            // Unit breakdown (hanya untuk ALL)
+            $unitCurr = array_fill_keys($canonicalUnits, 0);
+            $unitPrev = array_fill_keys($canonicalUnits, 0);
+            if ($activeUnit === 'ALL') {
+                foreach ($currMtd as $r) {
+                    $u = strtoupper(trim((string) ($r[9] ?? '')));
+                    if (isset($unitCurr[$u])) $unitCurr[$u]++;
+                }
+                foreach ($prevMtd as $r) {
+                    $u = strtoupper(trim((string) ($r[9] ?? '')));
+                    if (isset($unitPrev[$u])) $unitPrev[$u]++;
+                }
+            }
+
+            $headerUnitLabel = $activeUnit === 'ALL' ? 'ALL UNIT' : $activeUnit;
+            $lines = [];
+            $lines[] = "Laporan Bad tiket \u{2013} {$headerUnitLabel}";
+            $lines[] = "{$todayDay} {$todayShortName} {$todayYear} | Data terakhir: {$maxDay} {$cShort}";
+            $lines[] = str_repeat("\u{2500}", 33);
+
+            $netNotePrev = $prevNet !== $prevCount ? " (Bersih {$prevNet})" : '';
+            $netNoteCurr = $currNet !== $currCount ? " (Bersih {$currNet})" : '';
+            $pctStr = ($prevCount === 0 && $currCount > 0) ? 'baru' : "{$sign}{$pct}% ({$sign}{$diff})";
+            $lines[] = $padRight("{$pShort} (1\u{2013}{$maxDay})", 11) . " {$prevCount} tiket{$netNotePrev}";
+            $lines[] = $padRight("{$cShort} (1\u{2013}{$maxDay})", 11) . " {$currCount} tiket{$netNoteCurr}";
+            $lines[] = $padRight('Tren', 11) . " {$trendIcon} {$pctStr}";
+            $lines[] = '';
+
+            $lines[] = "KATEGORI BERSIH ({$pShort} \u{2192} {$cShort})";
+            foreach ($sortedCatKeys as $catKey) {
+                $cVal = $catCurrNet[$catKey] ?? 0;
+                $pVal = $catPrevNet[$catKey] ?? 0;
                 $dVal = $cVal - $pVal;
                 $dot = $dVal < 0 ? '🟢' : ($dVal > 0 ? '🔴' : '🟠');
-                $deltaTxt = '0';
+                $deltaTxt = '0%';
+                $diffNote = '';
                 if ($pVal === 0 && $cVal > 0) {
                     $deltaTxt = 'baru';
+                    $diffNote = " (+{$cVal})";
                 } elseif ($pVal > 0) {
                     $p = (int) round(($dVal / $pVal) * 100);
                     $deltaTxt = ($p > 0 ? '+' : '') . $p . '%';
+                    $diffNote = $dVal !== 0 ? ' (' . ($dVal > 0 ? '+' : '') . "{$dVal})" : '';
                 }
                 $bar = '';
                 if ($cVal > 0) {
-                    $len = (int) round(($cVal / $maxCatCurr) * 5);
+                    $len = (int) round(($cVal / $maxCatCurrNet) * 5);
                     $bar = $len > 0 ? str_repeat('█', $len) : '▏';
                 }
-                $msg .= $dot . ' ' . $padRight($shortCatLabel($cat), 14) . ' ' . $padLeft($pVal, 4) . " \u{2192} " . $padLeft($cVal, 4) . '  ' . $padRight($bar, 5) . ' ' . $padLeft($deltaTxt, 5) . "\n";
+                $lines[] = $dot . ' ' . $labelMap[$catKey]['label'];
+                $lines[] = '   ' . $padLeft($pVal, 3) . " \u{2192} " . $padLeft($cVal, 3) . '  ' . $padRight($bar, 5) . '  ' . $padLeft($deltaTxt, 5) . $diffNote;
             }
-            $msg .= "</pre>\n";
 
-            $topCat = $sortedCats[0];
-            $topCVal = $catsCurr[$topCat] ?? 0;
-            $topPVal = $catsPrev[$topCat] ?? 0;
-            $topShare = $currCount > 0 ? (int) round(($topCVal / $currCount) * 100) : 0;
-            $topDiff = $topCVal - $topPVal;
-            $topSign = $topDiff >= 0 ? '+' : '';
-            $msg .= "<i>" . $escTg($topCat) . " = {$topShare}% dari bad tiket ({$topSign}{$topDiff} vs {$pShort})</i>\n\n";
-        }
+            if (count($sortedCatKeys) > 0) {
+                $topKey = $sortedCatKeys[0];
+                $topCVal = $catCurrNet[$topKey] ?? 0;
+                $topPVal = $catPrevNet[$topKey] ?? 0;
+                $topShare = $currNet > 0 ? (int) round(($topCVal / $currNet) * 100) : 0;
+                $topDiff = $topCVal - $topPVal;
+                $topSign = $topDiff >= 0 ? '+' : '';
+                $lines[] = '';
+                $lines[] = "{$labelMap[$topKey]['label']} = {$topShare}% dari bersih ({$topSign}{$topDiff} vs {$pShort})";
+            }
 
-        if ($activeUnit === 'ALL') {
-            $msg .= "<b>Per Unit ({$pShort} \u{2192} {$cShort})</b>\n<pre>";
-            foreach ($canonicalUnits as $u) {
-                $cVal = $unitCurr[$u] ?? 0;
-                $pVal = $unitPrev[$u] ?? 0;
-                $dVal = $cVal - $pVal;
-                $dot = $dVal < 0 ? '🟢' : ($dVal > 0 ? '🔴' : '🟠');
-                $deltaTxt = '0';
-                if ($pVal === 0 && $cVal > 0) {
-                    $deltaTxt = 'baru';
-                } elseif ($pVal > 0) {
-                    $p = (int) round(($dVal / $pVal) * 100);
-                    $deltaTxt = ($p > 0 ? '+' : '') . $p . '%';
+            if ($activeUnit === 'ALL') {
+                $lines[] = '';
+                $lines[] = "PER UNIT ({$pShort} \u{2192} {$cShort})";
+                foreach ($canonicalUnits as $u) {
+                    $cVal = $unitCurr[$u] ?? 0;
+                    $pVal = $unitPrev[$u] ?? 0;
+                    $dVal = $cVal - $pVal;
+                    $dot = $dVal < 0 ? '🟢' : ($dVal > 0 ? '🔴' : '🟠');
+                    $deltaTxt = '0%';
+                    if ($pVal === 0 && $cVal > 0) {
+                        $deltaTxt = 'baru';
+                    } elseif ($pVal > 0) {
+                        $p = (int) round(($dVal / $pVal) * 100);
+                        $deltaTxt = ($p > 0 ? '+' : '') . $p . '%';
+                    }
+                    $lines[] = $dot . ' ' . $padRight($u, 15) . ' ' . $padLeft($pVal, 3) . " \u{2192} " . $padLeft($cVal, 3) . '  ' . $padLeft($deltaTxt, 5);
                 }
-                $msg .= $dot . ' ' . $padRight($u, 15) . ' ' . $padLeft($pVal, 4) . " \u{2192} " . $padLeft($cVal, 4) . '  ' . $padLeft($deltaTxt, 6) . "\n";
             }
-            $msg .= "</pre>\n";
+
+            $msg = '<pre>' . $escTg(implode("\n", $lines)) . "</pre>\n🔗 <a href=\"https://dashboard-mata.vercel.app\">Buka Dashboard MATA</a>";
+
+            $btnLbl = fn(string $code, string $label): string => ($activeUnit === $code ? '✓ ' : '') . $label;
+            $replyMarkup = [
+                'inline_keyboard' => [
+                    [
+                        ['text' => $btnLbl('ALL', 'All Unit'), 'callback_data' => 'mata_unit:ALL'],
+                        ['text' => $btnLbl('CC SEMARANG', 'CC Semarang'), 'callback_data' => 'mata_unit:CC SEMARANG'],
+                        ['text' => $btnLbl('CC BANDUNG', 'CC Bandung'), 'callback_data' => 'mata_unit:CC BANDUNG'],
+                    ],
+                    [
+                        ['text' => $btnLbl('ECARE SEMARANG', 'ECARE Semarang'), 'callback_data' => 'mata_unit:ECARE SEMARANG'],
+                        ['text' => $btnLbl('ECARE BANDUNG', 'ECARE Bandung'), 'callback_data' => 'mata_unit:ECARE BANDUNG'],
+                    ],
+                ],
+            ];
+
+            $views[$activeUnit] = [
+                'text' => $msg,
+                'reply_markup' => $replyMarkup,
+            ];
         }
 
-        $msg .= "🔗 <a href=\"https://dashboard-mata.vercel.app\">Buka Dashboard MATA</a>";
+        return $views;
+    }
 
-        $btnLbl = fn(string $code, string $label): string => ($activeUnit === $code ? '✓ ' : '') . $label;
-        $replyMarkup = [
-            'inline_keyboard' => [
-                [
-                    ['text' => $btnLbl('ALL', 'All Unit'), 'callback_data' => 'mata_unit:ALL'],
-                    ['text' => $btnLbl('CC SEMARANG', 'CC Semarang'), 'callback_data' => 'mata_unit:CC SEMARANG'],
-                    ['text' => $btnLbl('CC BANDUNG', 'CC Bandung'), 'callback_data' => 'mata_unit:CC BANDUNG'],
-                ],
-                [
-                    ['text' => $btnLbl('ECARE SEMARANG', 'ECARE Semarang'), 'callback_data' => 'mata_unit:ECARE SEMARANG'],
-                    ['text' => $btnLbl('ECARE BANDUNG', 'ECARE BANDUNG'), 'callback_data' => 'mata_unit:ECARE BANDUNG'],
-                ],
-                [
-                    ['text' => 'Grafik', 'callback_data' => 'mata_chart:' . $activeUnit],
-                    ['text' => 'Refresh', 'callback_data' => 'mata_refresh:' . $activeUnit],
-                ],
-            ],
-        ];
+    /**
+     * Ambil payload Telegram untuk 1 unit secara instan (baca precomputed /tmp cache, fallback hitung & simpan semua 5 unit)
+     */
+    protected function buildTelegramReportPayload(string $unitFilter = 'ALL', bool $forceRefresh = false): array
+    {
+        $canonicalUnits = ['CC SEMARANG', 'CC BANDUNG', 'ECARE SEMARANG', 'ECARE BANDUNG'];
+        $normUnitFilter = strtoupper(trim($unitFilter ?: 'ALL'));
+        $activeUnit = in_array($normUnitFilter, $canonicalUnits, true) ? $normUnitFilter : 'ALL';
+
+        if (!$forceRefresh) {
+            $cachedViews = $this->readCachedTelegramViews();
+            if ($cachedViews !== null && isset($cachedViews[$activeUnit])) {
+                return [
+                    'success' => true,
+                    'text' => $cachedViews[$activeUnit]['text'],
+                    'reply_markup' => $cachedViews[$activeUnit]['reply_markup'],
+                ];
+            }
+        }
+
+        $data = $this->sheetService->getDashboardData($forceRefresh);
+        $views = $this->computeAllTelegramUnitViews($data);
+        $this->writeCachedTelegramViews($views, 900);
 
         return [
             'success' => true,
-            'text' => $msg,
-            'reply_markup' => $replyMarkup,
-            'meta' => [
-                'unitLabel' => $headerUnitLabel,
-                'pShort' => $pShort,
-                'cShort' => $cShort,
-                'maxDay' => $maxDay,
-                'prevCount' => $prevCount,
-                'currCount' => $currCount,
-                'sortedCats' => $sortedCats,
-                'catCurr' => $catsCurr,
-                'catPrev' => $catsPrev,
-                'shortCatLabel' => array_map($shortCatLabel, $sortedCats),
-            ],
+            'text' => $views[$activeUnit]['text'],
+            'reply_markup' => $views[$activeUnit]['reply_markup'],
         ];
     }
 
     /**
-     * Bangun dan kirim laporan Period Comparison MTD ke Telegram (dengan tombol interaktif)
+     * Bangun dan kirim laporan Period Comparison MTD ke Telegram (dengan tombol filter unit interaktif)
      */
     protected function sendTelegramMtdReport(string $unitFilter = 'ALL'): array
     {
@@ -1582,83 +1662,24 @@ class GasBridgeController extends Controller
     }
 
     /**
-     * Generate grafik PNG via QuickChart & kirim ke Telegram saat tombol Grafik diklik
-     */
-    protected function sendTelegramChartPhoto(string $chatId, string $unitFilter = 'ALL'): array
-    {
-        $botToken = config('services.telegram.bot_token', env('TELEGRAM_BOT_TOKEN'));
-        if (empty($botToken) || empty($chatId)) {
-            return ['success' => false, 'error' => 'Konfigurasi Telegram belum lengkap.'];
-        }
-
-        $built = $this->buildTelegramReportPayload($unitFilter, false);
-        $meta = $built['meta'];
-        $labels = $meta['shortCatLabel'];
-        $prevSeries = array_map(fn($c) => $meta['catPrev'][$c] ?? 0, $meta['sortedCats']);
-        $currSeries = array_map(fn($c) => $meta['catCurr'][$c] ?? 0, $meta['sortedCats']);
-
-        $chartConfig = [
-            'type' => 'bar',
-            'data' => [
-                'labels' => count($labels) > 0 ? $labels : ['Tidak ada data'],
-                'datasets' => [
-                    [
-                        'label' => "{$meta['pShort']} (1-{$meta['maxDay']})",
-                        'backgroundColor' => '#94A3B8',
-                        'data' => count($prevSeries) > 0 ? $prevSeries : [0],
-                    ],
-                    [
-                        'label' => "{$meta['cShort']} (1-{$meta['maxDay']})",
-                        'backgroundColor' => '#E11D48',
-                        'data' => count($currSeries) > 0 ? $currSeries : [0],
-                    ],
-                ],
-            ],
-            'options' => [
-                'title' => [
-                    'display' => true,
-                    'text' => "Bad Tiket {$meta['unitLabel']} ({$meta['pShort']} {$meta['prevCount']} vs {$meta['cShort']} {$meta['currCount']})",
-                    'fontColor' => '#F8FAFC',
-                    'fontSize' => 15,
-                ],
-                'legend' => ['labels' => ['fontColor' => '#E2E8F0']],
-                'scales' => [
-                    'xAxes' => [['ticks' => ['fontColor' => '#E2E8F0']]],
-                    'yAxes' => [['ticks' => ['beginAtZero' => true, 'fontColor' => '#E2E8F0']]],
-                ],
-            ],
-        ];
-
-        $caption = "<b>Grafik Bad Tiket \u{2013} {$meta['unitLabel']}</b>\nPeriode 1\u{2013}{$meta['maxDay']} {$meta['pShort']} ({$meta['prevCount']}) vs {$meta['cShort']} ({$meta['currCount']})\n🔗 <a href=\"https://dashboard-mata.vercel.app\">Buka Dashboard MATA</a>";
-        $qcUrl = 'https://quickchart.io/chart?width=760&height=440&backgroundColor=' . urlencode('#0F172A') . '&c=' . urlencode(json_encode($chartConfig));
-
-        try {
-            $imgRes = Http::timeout(15)->get($qcUrl);
-            if ($imgRes->successful() && strlen($imgRes->body()) > 500) {
-                $sendRes = Http::timeout(15)
-                    ->attach('photo', $imgRes->body(), 'grafik_mata.png')
-                    ->post("https://api.telegram.org/bot{$botToken}/sendPhoto", [
-                        'chat_id' => $chatId,
-                        'caption' => $caption,
-                        'parse_mode' => 'HTML',
-                    ]);
-                $json = $sendRes->json();
-                if ($sendRes->successful() && ($json['ok'] ?? false)) {
-                    return ['success' => true];
-                }
-            }
-            return $this->sendTelegramRaw($caption, null, $chatId);
-        } catch (\Throwable $e) {
-            return ['success' => false, 'error' => $e->getMessage()];
-        }
-    }
-
-    /**
-     * Webhook Telegram untuk menangani klik tombol Inline Keyboard (Filter Unit, Grafik, Refresh) & command /laporan
+     * Webhook Telegram untuk menangani klik tombol Unit secara instan, prewarm dari Apps Script, & command /laporan
      */
     public function handleTelegramWebhook(Request $request): JsonResponse
     {
         $update = $request->all();
+
+        // Pre-warm cache dari Google Apps Script agar perpindahan tombol setelah laporan terjadwal instan
+        if (!empty($update['prewarm']) && is_array($update['prewarm'])) {
+            $botToken = (string) config('services.telegram.bot_token', env('TELEGRAM_BOT_TOKEN'));
+            $sig = (string) ($update['prewarm']['sig'] ?? '');
+            $expected = $botToken !== '' ? hash_hmac('sha256', 'mata_tg_prewarm', $botToken) : '';
+            $views = $update['prewarm']['views'] ?? null;
+            if ($expected !== '' && hash_equals($expected, $sig) && is_array($views) && isset($views['ALL'])) {
+                $this->writeCachedTelegramViews($views, 900);
+                return response()->json(['ok' => true, 'prewarmed' => true]);
+            }
+            return response()->json(['ok' => false], 403);
+        }
 
         if (!empty($update['callback_query'])) {
             $cb = $update['callback_query'];
@@ -1671,20 +1692,30 @@ class GasBridgeController extends Controller
             if (str_starts_with($data, 'mata_unit:')) {
                 $unit = trim(substr($data, strlen('mata_unit:')));
                 $built = $this->buildTelegramReportPayload($unit, false);
-                $editRes = $this->editTelegramMessage($chatId, $messageId, $built['text'], $built['reply_markup']);
                 $label = strtoupper($unit) === 'ALL' ? 'All Unit' : $unit;
-                $toast = ($editRes['success'] ?? false) ? "Menampilkan: {$label}" : 'Gagal memperbarui unit.';
-                $this->answerTelegramCallback($cbId, $toast);
-            } elseif (str_starts_with($data, 'mata_refresh:')) {
-                $unit = trim(substr($data, strlen('mata_refresh:')));
-                $built = $this->buildTelegramReportPayload($unit, true);
-                $editRes = $this->editTelegramMessage($chatId, $messageId, $built['text'], $built['reply_markup']);
-                $toast = ($editRes['success'] ?? false) ? 'Data berhasil diperbarui!' : 'Gagal refresh data.';
-                $this->answerTelegramCallback($cbId, $toast);
-            } elseif (str_starts_with($data, 'mata_chart:')) {
-                $unit = trim(substr($data, strlen('mata_chart:')));
-                $this->answerTelegramCallback($cbId, 'Mengirim grafik...');
-                $this->sendTelegramChartPhoto($chatId, $unit);
+                $botToken = config('services.telegram.bot_token', env('TELEGRAM_BOT_TOKEN'));
+
+                if (!empty($botToken) && $chatId !== '' && $messageId > 0) {
+                    // Eksekusi editMessageText + answerCallbackQuery paralel agar perpindahan terasa sangat cepat
+                    Http::pool(fn($pool) => [
+                        $pool->as('edit')->connectTimeout(5)->timeout(10)->post("https://api.telegram.org/bot{$botToken}/editMessageText", [
+                            'chat_id' => $chatId,
+                            'message_id' => $messageId,
+                            'text' => $built['text'],
+                            'parse_mode' => 'HTML',
+                            'disable_web_page_preview' => true,
+                            'reply_markup' => $built['reply_markup'],
+                        ]),
+                        $pool->as('answer')->connectTimeout(5)->timeout(6)->post("https://api.telegram.org/bot{$botToken}/answerCallbackQuery", [
+                            'callback_query_id' => $cbId,
+                            'text' => "Menampilkan: {$label}",
+                        ]),
+                    ]);
+                } else {
+                    $this->answerTelegramCallback($cbId, 'Gagal memperbarui unit.');
+                }
+            } elseif (str_starts_with($data, 'mata_chart:') || str_starts_with($data, 'mata_refresh:')) {
+                $this->answerTelegramCallback($cbId, 'Tombol ini sudah dihapus. Ketik /laporan untuk tampilan baru.');
             } else {
                 $this->answerTelegramCallback($cbId);
             }
