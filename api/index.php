@@ -22,7 +22,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($reqUri === '/mata-api/
             $unitRaw = strtoupper(trim(substr($cbData, 10)));
             $validUnits = ['ALL', 'CC SEMARANG', 'CC BANDUNG', 'ECARE SEMARANG', 'ECARE BANDUNG'];
             $unitKey = in_array($unitRaw, $validUnits, true) ? $unitRaw : 'ALL';
-            $cachePath = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'mata_tg_views_v3.json';
+            $cachePath = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'mata_tg_views_v4.json';
             if (is_file($cachePath)) {
                 $cached = @json_decode((string) @file_get_contents($cachePath), true);
                 if (is_array($cached) && ($cached['expires_at'] ?? 0) > time() && !empty($cached['views'][$unitKey])) {

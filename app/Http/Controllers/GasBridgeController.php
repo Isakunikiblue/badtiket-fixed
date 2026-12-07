@@ -1308,7 +1308,7 @@ class GasBridgeController extends Controller
      */
     protected function telegramViewsCachePath(): string
     {
-        return sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'mata_tg_views_v3.json';
+        return sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'mata_tg_views_v4.json';
     }
 
     /**
@@ -1466,12 +1466,12 @@ class GasBridgeController extends Controller
             $prevMtd = array_values(array_filter($prevCanonical, $filterFn));
 
             $isNotSgh = fn($r) => !str_contains(strtoupper((string) ($r[14] ?? '')), 'SANGGAHAN DITERIMA');
-            $currCount = count($currMtd);
-            $prevCount = count($prevMtd);
             $currMtdClean = array_values(array_filter($currMtd, $isNotSgh));
             $prevMtdClean = array_values(array_filter($prevMtd, $isNotSgh));
             $currNet = count($currMtdClean);
             $prevNet = count($prevMtdClean);
+            $currCount = $currNet;
+            $prevCount = $prevNet;
 
             $diff = $currCount - $prevCount;
             $pct = $prevCount > 0 ? (int) round(($diff / $prevCount) * 100) : ($currCount > 0 ? 100 : 0);
@@ -1512,15 +1512,15 @@ class GasBridgeController extends Controller
             });
             $maxCatCurrNet = max(1, ...array_map(fn($k) => $catCurrNet[$k] ?? 0, $sortedCatKeys));
 
-            // Unit breakdown (hanya untuk ALL)
+            // Unit breakdown (4 unit resmi, konsisten dengan total bersih)
             $unitCurr = array_fill_keys($canonicalUnits, 0);
             $unitPrev = array_fill_keys($canonicalUnits, 0);
             if ($activeUnit === 'ALL') {
-                foreach ($currMtd as $r) {
+                foreach ($currMtdClean as $r) {
                     $u = strtoupper(trim((string) ($r[9] ?? '')));
                     if (isset($unitCurr[$u])) $unitCurr[$u]++;
                 }
-                foreach ($prevMtd as $r) {
+                foreach ($prevMtdClean as $r) {
                     $u = strtoupper(trim((string) ($r[9] ?? '')));
                     if (isset($unitPrev[$u])) $unitPrev[$u]++;
                 }

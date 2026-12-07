@@ -984,12 +984,12 @@ function buildTelegramReportPayload_(fixedRecs, mobileRecs, unitFilter) {
 
   const currMtdRecords = targetMtdPool.filter(isCurrMtd);
   const prevMtdRecords = targetMtdPool.filter(isPrevMtd);
-  const currCount = currMtdRecords.length;
-  const prevCount = prevMtdRecords.length;
   const currMtdClean = currMtdRecords.filter(isNotSanggahan);
   const prevMtdClean = prevMtdRecords.filter(isNotSanggahan);
   const currNet = currMtdClean.length;
   const prevNet = prevMtdClean.length;
+  const currCount = currNet;
+  const prevCount = prevNet;
 
   const diffCount = currCount - prevCount;
   const pctDiff = prevCount > 0 ? Math.round((diffCount / prevCount) * 100) : (currCount > 0 ? 100 : 0);
@@ -1053,15 +1053,15 @@ function buildTelegramReportPayload_(fixedRecs, mobileRecs, unitFilter) {
     return Math.max(mx, catCurrNet[k] || 0);
   }, 0));
 
-  // Unit Breakdown (4 unit resmi Dashboard MATA)
+  // Unit Breakdown (4 unit resmi Dashboard MATA, konsisten dengan total bersih)
   const unitCurr = {};
   const unitPrev = {};
   CANONICAL_UNITS.forEach(function(u) { unitCurr[u] = 0; unitPrev[u] = 0; });
-  currMtdRecords.forEach(function(r) {
+  currMtdClean.forEach(function(r) {
     const u = String(r[9] || '').trim().toUpperCase();
     if (unitCurr[u] !== undefined) unitCurr[u]++;
   });
-  prevMtdRecords.forEach(function(r) {
+  prevMtdClean.forEach(function(r) {
     const u = String(r[9] || '').trim().toUpperCase();
     if (unitPrev[u] !== undefined) unitPrev[u]++;
   });
@@ -1161,7 +1161,7 @@ function getAllTelegramUnitViews_(preloadedFixed, preloadedMobile) {
   try {
     if (!preloadedFixed && typeof CacheService !== 'undefined') {
       cache = CacheService.getScriptCache();
-      const cachedRaw = cache.get('mata_tg_views_v3');
+      const cachedRaw = cache.get('mata_tg_views_v4');
       if (cachedRaw) {
         const parsed = JSON.parse(cachedRaw);
         if (parsed && parsed.ALL) return parsed;
@@ -1190,7 +1190,7 @@ function getAllTelegramUnitViews_(preloadedFixed, preloadedMobile) {
 
   try {
     if (!cache && typeof CacheService !== 'undefined') cache = CacheService.getScriptCache();
-    if (cache) cache.put('mata_tg_views_v3', JSON.stringify(views), 300);
+    if (cache) cache.put('mata_tg_views_v4', JSON.stringify(views), 300);
   } catch (ignore) {}
 
   return views;

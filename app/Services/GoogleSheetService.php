@@ -70,7 +70,7 @@ class GoogleSheetService
         if (is_file($tmpCacheFile)) {
             @unlink($tmpCacheFile);
         }
-        $tgCacheFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'mata_tg_views_v3.json';
+        $tgCacheFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'mata_tg_views_v4.json';
         if (is_file($tgCacheFile)) {
             @unlink($tgCacheFile);
         }
