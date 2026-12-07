@@ -833,9 +833,9 @@ const TELEGRAM_CONFIG = {
 };
 
 /**
- * Mengirim pesan teks ke Telegram menggunakan Telegram Bot API
+ * Mengirim pesan teks ke Telegram menggunakan Telegram Bot API (mendukung inline keyboard)
  */
-function sendTelegramMessage(text, parseMode) {
+function sendTelegramMessage(text, parseMode, replyMarkup) {
   const props = PropertiesService.getScriptProperties();
   const token = props.getProperty('TELEGRAM_BOT_TOKEN') || TELEGRAM_CONFIG.BOT_TOKEN;
   const chatId = props.getProperty('TELEGRAM_CHAT_ID') || TELEGRAM_CONFIG.CHAT_ID;
@@ -851,6 +851,9 @@ function sendTelegramMessage(text, parseMode) {
     parse_mode: parseMode || 'HTML',
     disable_web_page_preview: true
   };
+  if (replyMarkup) {
+    payload.reply_markup = replyMarkup;
+  }
   
   const options = {
     method: 'post',
@@ -882,7 +885,7 @@ function testTelegramConnection() {
  * 1. Pengecekan inputan tiket di hari ini
  * 2. Period Comparison (MTD MoM): Rentang tanggal 1–X bulan ini vs 1–X bulan lalu
  */
-function generateTelegramMtdReport() {
+function generateTelegramMtdReport(unitFilter) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const tz = Session.getScriptTimeZone();
   const sortAlphaNum = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
@@ -893,28 +896,20 @@ function generateTelegramMtdReport() {
   const fixedRecs = sheetFixed ? extractSheetRecords_(sheetFixed, tz, sortAlphaNum).rawRecords : [];
   const mobileRecs = sheetMobile ? extractSheetRecords_(sheetMobile, tz, sortAlphaNum).rawRecords : [];
   const allRecords = fixedRecs.concat(mobileRecs);
-  
+
+  const CANONICAL_UNITS = ['CC SEMARANG', 'CC BANDUNG', 'ECARE SEMARANG', 'ECARE BANDUNG'];
+  const normUnitFilter = String(unitFilter || 'ALL').trim().toUpperCase();
+  const activeUnit = CANONICAL_UNITS.indexOf(normUnitFilter) !== -1 ? normUnitFilter : 'ALL';
+
   const today = new Date();
   const todayDay = today.getDate();
   const monthNames = ['JANUARI', 'FEBRUARI', 'MARET', 'APRIL', 'MEI', 'JUNI', 'JULI', 'AGUSTUS', 'SEPTEMBER', 'OKTOBER', 'NOVEMBER', 'DESEMBER'];
+  const shortMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
   const todayMonthName = monthNames[today.getMonth()];
+  const todayShortName = shortMonths[today.getMonth()];
   const todayYear = String(today.getFullYear());
-  const todayFormatted = Utilities.formatDate(today, tz, 'EEEE, dd MMMM yyyy');
-  const timeFormatted = Utilities.formatDate(today, tz, 'HH:mm');
-  
-  // 1. Cek inputan hari ini (Kolom 0 = tanggal, Kolom 1 = bulan, Kolom 2 = tahun)
-  const isMatchToday = function(r) {
-    const tgl = String(r[0] || '').trim();
-    const bln = String(r[1] || '').trim().toUpperCase();
-    const thn = String(r[2] || '').trim();
-    return (tgl === String(todayDay) && bln === todayMonthName && thn === todayYear);
-  };
-  
-  const todayFixed = fixedRecs.filter(isMatchToday);
-  const todayMobile = mobileRecs.filter(isMatchToday);
-  const totalToday = todayFixed.length + todayMobile.length;
-  
-  // 2. Kalkulasi Period Comparison (MTD Comparison)
+
+  // 2. Kalkulasi Period Comparison (MTD Comparison sesuai Dashboard MATA: Semua temuan awal + info Bersih)
   const monthsInDataset = [];
   const monthSet = new Set();
   allRecords.forEach(function(r) {
@@ -949,146 +944,182 @@ function generateTelegramMtdReport() {
   });
   if (maxDay === 0) maxDay = todayDay;
   
-  // Filter MTD (Exclude Sanggahan Diterima = Net Bad Ticket)
   const isNotSanggahan = function(r) {
     return !String(r[14] || '').toUpperCase().includes('SANGGAHAN DITERIMA');
+  };
+  const matchActiveUnit = function(r) {
+    const u = String(r[9] || '').trim().toUpperCase();
+    if (activeUnit === 'ALL') return CANONICAL_UNITS.indexOf(u) !== -1;
+    return u === activeUnit;
   };
   
   const isCurrMtd = function(r) {
     const bln = String(r[1] || '').trim().toUpperCase();
     const d = parseInt(r[0], 10);
-    return bln === currMonth && !isNaN(d) && d <= maxDay && isNotSanggahan(r);
+    return bln === currMonth && !isNaN(d) && d <= maxDay && matchActiveUnit(r);
   };
-  
   const isPrevMtd = function(r) {
     const bln = String(r[1] || '').trim().toUpperCase();
     const d = parseInt(r[0], 10);
-    return bln === prevMonth && !isNaN(d) && d <= maxDay && isNotSanggahan(r);
+    return bln === prevMonth && !isNaN(d) && d <= maxDay && matchActiveUnit(r);
   };
   
   const currMtdRecords = targetMtdPool.filter(isCurrMtd);
   const prevMtdRecords = targetMtdPool.filter(isPrevMtd);
-  
   const currCount = currMtdRecords.length;
   const prevCount = prevMtdRecords.length;
+  const currNet = currMtdRecords.filter(isNotSanggahan).length;
+  const prevNet = prevMtdRecords.filter(isNotSanggahan).length;
   
   const diffCount = currCount - prevCount;
-  let pctDiff = 0;
-  if (prevCount > 0) {
-    pctDiff = Math.round(((diffCount / prevCount) * 100));
-  }
-  
-  const trendIcon = diffCount < 0 ? '🟢' : (diffCount > 0 ? '🔴' : '🟡');
-  const trendStatus = diffCount < 0 ? 'TURUN' : (diffCount > 0 ? 'NAIK' : 'STABIL');
+  const pctDiff = prevCount > 0 ? Math.round((diffCount / prevCount) * 100) : (currCount > 0 ? 100 : 0);
+  const trendIcon = diffCount < 0 ? '🟢' : (diffCount > 0 ? '🔴' : '🟠');
   const signStr = diffCount > 0 ? '+' : '';
 
   const formatMonthShort = function(m) {
-    if (!m) return '';
-    const s = m.trim();
-    return s.charAt(0).toUpperCase() + s.substring(1, 3).toLowerCase();
+    const idx = monthNames.indexOf(String(m || '').trim().toUpperCase());
+    return idx !== -1 ? shortMonths[idx] : String(m || '').substring(0, 3);
   };
   const cShort = formatMonthShort(currMonth);
   const pShort = formatMonthShort(prevMonth);
-  
-  // Top Categories Comparison
-  const catCurr = {};
-  const catPrev = {};
-  currMtdRecords.forEach(function(r) {
-    const k = String(r[11] || 'LAINNYA').trim();
-    catCurr[k] = (catCurr[k] || 0) + 1;
-  });
-  prevMtdRecords.forEach(function(r) {
-    const k = String(r[11] || 'LAINNYA').trim();
-    catPrev[k] = (catPrev[k] || 0) + 1;
-  });
-  
-  const sortedCats = Object.keys(catCurr).sort(function(a, b) {
-    return catCurr[b] - catCurr[a];
-  }).slice(0, 5);
-  
-  const currYear = (currMtdRecords[0] && String(currMtdRecords[0][2] || '').trim()) || todayYear;
-  const ALLOWED_TELEGRAM_UNITS = ['CC SEMARANG', 'CC BANDUNG', 'ECARE SEMARANG', 'ECARE BANDUNG'];
-
-  // Unit Comparison (only canonical units)
-  const unitCurr = {};
-  const unitPrev = {};
-  currMtdRecords.forEach(function(r) {
-    const u = String(r[9] || '').trim().toUpperCase();
-    if (ALLOWED_TELEGRAM_UNITS.indexOf(u) !== -1) unitCurr[u] = (unitCurr[u] || 0) + 1;
-  });
-  prevMtdRecords.forEach(function(r) {
-    const u = String(r[9] || '').trim().toUpperCase();
-    if (ALLOWED_TELEGRAM_UNITS.indexOf(u) !== -1) unitPrev[u] = (unitPrev[u] || 0) + 1;
-  });
-  
-  const sortedUnits = Object.keys(unitCurr).sort(function(a, b) {
-    return unitCurr[b] - unitCurr[a];
-  }).slice(0, 5);
-
+  const padRight = function(str, len) {
+    const s = String(str || '');
+    return s.length >= len ? s.substring(0, len) : s + ' '.repeat(len - s.length);
+  };
+  const padLeft = function(val, len) {
+    const s = String(val);
+    return s.length >= len ? s : ' '.repeat(len - s.length) + s;
+  };
+  const shortCatLabel = function(cat) {
+    const c = String(cat || 'LAINNYA').trim().toUpperCase();
+    if (c === 'KIP TIDAK SESUAI') return 'KIP TDK SESUAI';
+    if (c === 'MANDATORY TICKET') return 'MANDATORY TKT';
+    if (c === 'CASE TIDAK PERLU DIESKALASI') return 'TDK ESKALASI';
+    if (c === 'SALAH TUJUAN') return 'SALAH TUJUAN';
+    if (c === 'PENGGUNAAN NOMER DUMMY') return 'NOMER DUMMY';
+    if (c === 'DOUBLE TICKET') return 'DOUBLE TICKET';
+    return c.substring(0, 14);
+  };
   const escTgHtml = function(str) {
     return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   };
-  
-  // Format Pesan Telegram (Clean & Rapi)
-  let msg = `<b>LAPORAN HARIAN &amp; PERIOD COMPARISON MATA</b>\n`;
-  msg += `📅 Tanggal Cek: ${escTgHtml(todayFormatted)} | ${escTgHtml(timeFormatted)} WIB\n\n`;
-  
-  if (totalToday > 0) {
-    msg += `✅ <b>1. Ditemukan ${totalToday} inputan tiket baru hari ini (${todayDay} ${todayMonthName}).</b>\n`;
-    msg += `• Fixed: <b>${todayFixed.length}</b> tiket · Mobile: <b>${todayMobile.length}</b> tiket\n\n`;
-  } else {
-    msg += `⚠️ <b>1. Belum ada inputan baru untuk hari ini.</b>\n`;
-    msg += `(Cut-off data inputan terakhir per tanggal ${maxDay} ${currMonth} ${currYear})\n\n`;
-  }
-  
-  msg += `📈 <b>2. PERIOD COMPARISON (MTD MoM)</b>\n`;
-  msg += `Rentang Cut-Off: 1–${maxDay} ${currMonth} vs 1–${maxDay} ${prevMonth} ${currYear}\n\n`;
-  msg += `• MTD Bulan Ini (${currMonth}): <b>${currCount} Tiket</b>\n`;
-  msg += `• MTD Bulan Lalu (${prevMonth}): <b>${prevCount} Tiket</b>\n`;
-  msg += `• Tren Evaluasi: ${trendIcon} <b>${trendStatus} ${signStr}${pctDiff}% (${signStr}${diffCount} Tiket)</b>\n\n`;
-  
+
+  // Kategori Breakdown
+  const catCurr = {};
+  const catPrev = {};
+  currMtdRecords.forEach(function(r) {
+    const k = String(r[11] || 'LAINNYA').trim().toUpperCase();
+    catCurr[k] = (catCurr[k] || 0) + 1;
+  });
+  prevMtdRecords.forEach(function(r) {
+    const k = String(r[11] || 'LAINNYA').trim().toUpperCase();
+    catPrev[k] = (catPrev[k] || 0) + 1;
+  });
+  const allCatKeys = Array.from(new Set(Object.keys(catCurr).concat(Object.keys(catPrev))));
+  const sortedCats = allCatKeys.sort(function(a, b) {
+    return (catCurr[b] || 0) - (catCurr[a] || 0) || (catPrev[b] || 0) - (catPrev[a] || 0);
+  }).slice(0, 5);
+  const maxCatCurr = Math.max(1, sortedCats.reduce(function(mx, c) { return Math.max(mx, catCurr[c] || 0); }, 0));
+
+  // Unit Breakdown (hanya 4 unit resmi)
+  const unitCurr = {};
+  const unitPrev = {};
+  CANONICAL_UNITS.forEach(function(u) { unitCurr[u] = 0; unitPrev[u] = 0; });
+  currMtdRecords.forEach(function(r) {
+    const u = String(r[9] || '').trim().toUpperCase();
+    if (unitCurr[u] !== undefined) unitCurr[u]++;
+  });
+  prevMtdRecords.forEach(function(r) {
+    const u = String(r[9] || '').trim().toUpperCase();
+    if (unitPrev[u] !== undefined) unitPrev[u]++;
+  });
+
+  const headerUnitLabel = activeUnit === 'ALL' ? 'ALL UNIT' : activeUnit;
+  let msg = `<b>Laporan Bad tiket \u2013 ${escTgHtml(headerUnitLabel)}</b>\n`;
+  msg += `${todayDay} ${todayShortName} ${todayYear} | Data terakhir: ${maxDay} ${cShort}\n\n`;
+
+  const pRangeLabel = padRight(`${pShort} (1\u2013${maxDay})`, 11);
+  const cRangeLabel = padRight(`${cShort} (1\u2013${maxDay})`, 11);
+  const trenLabel = padRight('Tren', 11);
+  const netNotePrev = prevNet !== prevCount ? ` (Bersih ${prevNet})` : '';
+  const netNoteCurr = currNet !== currCount ? ` (Bersih ${currNet})` : '';
+  const pctStr = prevCount === 0 && currCount > 0 ? 'baru' : `${signStr}${pctDiff}% (${signStr}${diffCount})`;
+
+  msg += `<pre>${pRangeLabel} ${prevCount} tiket${netNotePrev}\n`;
+  msg += `${cRangeLabel} ${currCount} tiket${netNoteCurr}\n`;
+  msg += `${trenLabel} ${trendIcon} ${pctStr}</pre>\n\n`;
+
   if (sortedCats.length > 0) {
-    msg += `📌 <b>Perbandingan Top Kategori Bad Ticket:</b>\n`;
-    sortedCats.forEach(function(cat, idx) {
+    msg += `<b>Kategori (${pShort} \u2192 ${cShort})</b>\n<pre>`;
+    sortedCats.forEach(function(cat) {
       const cVal = catCurr[cat] || 0;
       const pVal = catPrev[cat] || 0;
       const diff = cVal - pVal;
-      let pct = 0;
-      if (pVal > 0) {
-        pct = Math.round(((diff) / pVal) * 100);
-      } else if (cVal > 0) {
-        pct = 100;
+      const dot = diff < 0 ? '🟢' : (diff > 0 ? '🔴' : '🟠');
+      let deltaTxt = '0';
+      if (pVal === 0 && cVal > 0) deltaTxt = 'baru';
+      else if (pVal > 0) {
+        const p = Math.round((diff / pVal) * 100);
+        deltaTxt = (p > 0 ? '+' : '') + p + '%';
       }
-      const icon = diff < 0 ? '🟢 Turun' : (diff > 0 ? '🔴 Naik' : '➖ Stabil');
-      const sign = diff > 0 ? '+' : '';
-      msg += `${idx + 1}. <b>${escTgHtml(cat)}</b>\n   • ${cShort}: <b>${cVal}</b> vs ${pShort}: <b>${pVal}</b> [${icon} ${sign}${pct}% (${sign}${diff})]\n`;
+      let bar = '';
+      if (cVal > 0) {
+        const len = Math.round((cVal / maxCatCurr) * 5);
+        bar = len > 0 ? '█'.repeat(len) : '▏';
+      }
+      msg += `${dot} ${padRight(shortCatLabel(cat), 14)} ${padLeft(pVal, 4)} \u2192 ${padLeft(cVal, 4)}  ${padRight(bar, 5)} ${padLeft(deltaTxt, 5)}\n`;
     });
-    msg += `\n`;
+    msg += `</pre>\n`;
+
+    const topCat = sortedCats[0];
+    const topCVal = catCurr[topCat] || 0;
+    const topPVal = catPrev[topCat] || 0;
+    const topShare = currCount > 0 ? Math.round((topCVal / currCount) * 100) : 0;
+    const topDiff = topCVal - topPVal;
+    const topSign = topDiff >= 0 ? '+' : '';
+    msg += `<i>${escTgHtml(topCat)} = ${topShare}% dari bad tiket (${topSign}${topDiff} vs ${pShort})</i>\n\n`;
   }
-  
-  if (sortedUnits.length > 0) {
-    msg += `🏢 <b>Perbandingan Per Unit:</b>\n`;
-    sortedUnits.forEach(function(u) {
+
+  if (activeUnit === 'ALL') {
+    msg += `<b>Per Unit (${pShort} \u2192 ${cShort})</b>\n<pre>`;
+    CANONICAL_UNITS.forEach(function(u) {
       const cVal = unitCurr[u] || 0;
       const pVal = unitPrev[u] || 0;
       const diff = cVal - pVal;
-      let pct = 0;
-      if (pVal > 0) {
-        pct = Math.round(((diff) / pVal) * 100);
-      } else if (cVal > 0) {
-        pct = 100;
+      const dot = diff < 0 ? '🟢' : (diff > 0 ? '🔴' : '🟠');
+      let deltaTxt = '0';
+      if (pVal === 0 && cVal > 0) deltaTxt = 'baru';
+      else if (pVal > 0) {
+        const p = Math.round((diff / pVal) * 100);
+        deltaTxt = (p > 0 ? '+' : '') + p + '%';
       }
-      const icon = diff < 0 ? '🟢 Turun' : (diff > 0 ? '🔴 Naik' : '➖ Stabil');
-      const sign = diff > 0 ? '+' : '';
-      msg += `• <b>${escTgHtml(u)}</b>: ${cShort} <b>${cVal}</b> vs ${pShort} <b>${pVal}</b> [${icon} ${sign}${pct}% (${sign}${diff})]\n`;
+      msg += `${dot} ${padRight(u, 15)} ${padLeft(pVal, 4)} \u2192 ${padLeft(cVal, 4)}  ${padLeft(deltaTxt, 6)}\n`;
     });
-    msg += `\n`;
+    msg += `</pre>\n`;
   }
-  
-  msg += `━━━━━━━━━━━━━━━━━━━━━━━━\n`;
+
   msg += `🔗 <a href="https://dashboard-mata.vercel.app">Buka Dashboard MATA</a>`;
-  
-  return sendTelegramMessage(msg, 'HTML');
+
+  const btnLbl = function(code, label) { return (activeUnit === code ? '✓ ' : '') + label; };
+  const replyMarkup = {
+    inline_keyboard: [
+      [
+        { text: btnLbl('ALL', 'All Unit'), callback_data: 'mata_unit:ALL' },
+        { text: btnLbl('CC SEMARANG', 'CC Semarang'), callback_data: 'mata_unit:CC SEMARANG' },
+        { text: btnLbl('CC BANDUNG', 'CC Bandung'), callback_data: 'mata_unit:CC BANDUNG' }
+      ],
+      [
+        { text: btnLbl('ECARE SEMARANG', 'ECARE Semarang'), callback_data: 'mata_unit:ECARE SEMARANG' },
+        { text: btnLbl('ECARE BANDUNG', 'ECARE BANDUNG'), callback_data: 'mata_unit:ECARE BANDUNG' }
+      ],
+      [
+        { text: 'Grafik', callback_data: 'mata_chart:' + activeUnit },
+        { text: 'Refresh', callback_data: 'mata_refresh:' + activeUnit }
+      ]
+    ]
+  };
+
+  return sendTelegramMessage(msg, 'HTML', replyMarkup);
 }
 
 /**

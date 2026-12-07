@@ -68,9 +68,11 @@ Route::middleware('throttle:120,1')->group(function () {
     Route::post('/mata-api/sync-data', [DashboardController::class, 'syncData'])->name('api.sync');
     Route::get('/mata-api/dashboard-data', [DashboardController::class, 'getData'])->name('api.data');
     Route::match(['GET', 'POST'], '/mata-api/rpc', [GasBridgeController::class, 'handleRpc'])->name('api.rpc');
+    Route::post('/mata-api/telegram-webhook', [GasBridgeController::class, 'handleTelegramWebhook'])->name('api.telegram.webhook');
 
     // Fallback aliases
     Route::post('/api/sync-data', [DashboardController::class, 'syncData']);
     Route::get('/api/dashboard-data', [DashboardController::class, 'getData']);
     Route::match(['GET', 'POST'], '/api/rpc', [GasBridgeController::class, 'handleRpc']);
+    Route::post('/api/telegram-webhook', [GasBridgeController::class, 'handleTelegramWebhook']);
 });
