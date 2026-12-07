@@ -24,6 +24,11 @@ function doGet(e) {
       return jsonOut(getDashboardData());
     }
 
+    // Ambil 5 variasi ringkas Telegram (~5 KB dari CacheService) agar perpindahan tombol webhook cepat
+    if (action === 'getTelegramViews') {
+      return jsonOut({ success: true, views: getAllTelegramUnitViews_() });
+    }
+
     // Ambil seluruh akun terdaftar dari sheet "Users" untuk sinkronisasi (tanpa kredensial plaintext)
     if (action === 'getUsers' || action === 'getAllUsers') {
       const users = getUsersRaw_().map(function(u) {
@@ -1068,15 +1073,13 @@ function buildTelegramReportPayload_(fixedRecs, mobileRecs, unitFilter) {
   lines.push(`${todayDay} ${todayShortName} ${todayYear} | Data terakhir: ${maxDay} ${cShort}`);
   lines.push('\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500');
 
-  const netNotePrev = prevNet !== prevCount ? ` (Bersih ${prevNet})` : '';
-  const netNoteCurr = currNet !== currCount ? ` (Bersih ${currNet})` : '';
   const pctStr = prevCount === 0 && currCount > 0 ? 'baru' : `${signStr}${pctDiff}% (${signStr}${diffCount})`;
-  lines.push(`${padRight(`${pShort} (1\u2013${maxDay})`, 11)} ${prevCount} tiket${netNotePrev}`);
-  lines.push(`${padRight(`${cShort} (1\u2013${maxDay})`, 11)} ${currCount} tiket${netNoteCurr}`);
+  lines.push(`${padRight(`${pShort} (1\u2013${maxDay})`, 11)} ${prevCount} tiket`);
+  lines.push(`${padRight(`${cShort} (1\u2013${maxDay})`, 11)} ${currCount} tiket`);
   lines.push(`${padRight('Tren', 11)} ${trendIcon} ${pctStr}`);
   lines.push('');
 
-  lines.push(`KATEGORI BERSIH (${pShort} \u2192 ${cShort})`);
+  lines.push(`KATEGORI (${pShort} \u2192 ${cShort})`);
   sortedCatKeys.forEach(function(catKey) {
     const cVal = catCurrNet[catKey] || 0;
     const pVal = catPrevNet[catKey] || 0;
@@ -1109,7 +1112,7 @@ function buildTelegramReportPayload_(fixedRecs, mobileRecs, unitFilter) {
     const topDiff = topCVal - topPVal;
     const topSign = topDiff >= 0 ? '+' : '';
     lines.push('');
-    lines.push(`${labelMap[topKey].label} = ${topShare}% dari bersih (${topSign}${topDiff} vs ${pShort})`);
+    lines.push(`${labelMap[topKey].label} = ${topShare}% dari total (${topSign}${topDiff} vs ${pShort})`);
   }
 
   if (activeUnit === 'ALL') {
@@ -1151,6 +1154,49 @@ function buildTelegramReportPayload_(fixedRecs, mobileRecs, unitFilter) {
 }
 
 /**
+ * Bangun dan cache seluruh 5 variasi unit Telegram (~5 KB) di CacheService Apps Script
+ */
+function getAllTelegramUnitViews_(preloadedFixed, preloadedMobile) {
+  let cache = null;
+  try {
+    if (!preloadedFixed && typeof CacheService !== 'undefined') {
+      cache = CacheService.getScriptCache();
+      const cachedRaw = cache.get('mata_tg_views_v3');
+      if (cachedRaw) {
+        const parsed = JSON.parse(cachedRaw);
+        if (parsed && parsed.ALL) return parsed;
+      }
+    }
+  } catch (ignore) {}
+
+  let fixedRecs = preloadedFixed;
+  let mobileRecs = preloadedMobile;
+  if (!fixedRecs) {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const tz = Session.getScriptTimeZone();
+    const sortAlphaNum = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
+    const sheetFixed = ss.getSheetByName('Data');
+    const sheetMobile = ss.getSheetByName('Data2');
+    fixedRecs = sheetFixed ? extractSheetRecords_(sheetFixed, tz, sortAlphaNum).rawRecords : [];
+    mobileRecs = sheetMobile ? extractSheetRecords_(sheetMobile, tz, sortAlphaNum).rawRecords : [];
+  }
+
+  const allUnits = ['ALL', 'CC SEMARANG', 'CC BANDUNG', 'ECARE SEMARANG', 'ECARE BANDUNG'];
+  const views = {};
+  allUnits.forEach(function(u) {
+    const built = buildTelegramReportPayload_(fixedRecs, mobileRecs || [], u);
+    views[u] = { text: built.text, reply_markup: built.reply_markup };
+  });
+
+  try {
+    if (!cache && typeof CacheService !== 'undefined') cache = CacheService.getScriptCache();
+    if (cache) cache.put('mata_tg_views_v3', JSON.stringify(views), 300);
+  } catch (ignore) {}
+
+  return views;
+}
+
+/**
  * Menghasilkan dan mengirimkan laporan Telegram serta pre-warm seluruh filter unit ke Vercel webhook cache
  */
 function generateTelegramMtdReport(unitFilter) {
@@ -1164,8 +1210,10 @@ function generateTelegramMtdReport(unitFilter) {
   const fixedRecs = sheetFixed ? extractSheetRecords_(sheetFixed, tz, sortAlphaNum).rawRecords : [];
   const mobileRecs = sheetMobile ? extractSheetRecords_(sheetMobile, tz, sortAlphaNum).rawRecords : [];
 
-  const targetPayload = buildTelegramReportPayload_(fixedRecs, mobileRecs, unitFilter);
-  const sendRes = sendTelegramMessage(targetPayload.text, 'HTML', targetPayload.reply_markup);
+  const views = getAllTelegramUnitViews_(fixedRecs, mobileRecs);
+  const normFilter = String(unitFilter || 'ALL').trim().toUpperCase();
+  const activeUnit = views[normFilter] ? normFilter : 'ALL';
+  const sendRes = sendTelegramMessage(views[activeUnit].text, 'HTML', views[activeUnit].reply_markup);
 
   // Pre-warm seluruh variasi unit ke Vercel /tmp cache agar perpindahan tombol unit di Telegram instan
   try {
@@ -1173,12 +1221,6 @@ function generateTelegramMtdReport(unitFilter) {
       const props = PropertiesService.getScriptProperties();
       const token = props.getProperty('TELEGRAM_BOT_TOKEN') || TELEGRAM_CONFIG.BOT_TOKEN;
       if (token) {
-        const allUnits = ['ALL', 'CC SEMARANG', 'CC BANDUNG', 'ECARE SEMARANG', 'ECARE BANDUNG'];
-        const views = {};
-        allUnits.forEach(function(u) {
-          const built = (u === targetPayload.activeUnit) ? targetPayload : buildTelegramReportPayload_(fixedRecs, mobileRecs, u);
-          views[u] = { text: built.text, reply_markup: built.reply_markup };
-        });
         const sigBytes = Utilities.computeHmacSha256Signature('mata_tg_prewarm', token);
         const sigHex = sigBytes.map(function(b) { return ('0' + (b & 0xFF).toString(16)).slice(-2); }).join('');
         UrlFetchApp.fetch('https://dashboard-mata.vercel.app/mata-api/telegram-webhook', {

@@ -1308,7 +1308,7 @@ class GasBridgeController extends Controller
      */
     protected function telegramViewsCachePath(): string
     {
-        return sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'mata_tg_views_v2.json';
+        return sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'mata_tg_views_v3.json';
     }
 
     /**
@@ -1532,15 +1532,13 @@ class GasBridgeController extends Controller
             $lines[] = "{$todayDay} {$todayShortName} {$todayYear} | Data terakhir: {$maxDay} {$cShort}";
             $lines[] = str_repeat("\u{2500}", 33);
 
-            $netNotePrev = $prevNet !== $prevCount ? " (Bersih {$prevNet})" : '';
-            $netNoteCurr = $currNet !== $currCount ? " (Bersih {$currNet})" : '';
             $pctStr = ($prevCount === 0 && $currCount > 0) ? 'baru' : "{$sign}{$pct}% ({$sign}{$diff})";
-            $lines[] = $padRight("{$pShort} (1\u{2013}{$maxDay})", 11) . " {$prevCount} tiket{$netNotePrev}";
-            $lines[] = $padRight("{$cShort} (1\u{2013}{$maxDay})", 11) . " {$currCount} tiket{$netNoteCurr}";
+            $lines[] = $padRight("{$pShort} (1\u{2013}{$maxDay})", 11) . " {$prevCount} tiket";
+            $lines[] = $padRight("{$cShort} (1\u{2013}{$maxDay})", 11) . " {$currCount} tiket";
             $lines[] = $padRight('Tren', 11) . " {$trendIcon} {$pctStr}";
             $lines[] = '';
 
-            $lines[] = "KATEGORI BERSIH ({$pShort} \u{2192} {$cShort})";
+            $lines[] = "KATEGORI ({$pShort} \u{2192} {$cShort})";
             foreach ($sortedCatKeys as $catKey) {
                 $cVal = $catCurrNet[$catKey] ?? 0;
                 $pVal = $catPrevNet[$catKey] ?? 0;
@@ -1573,7 +1571,7 @@ class GasBridgeController extends Controller
                 $topDiff = $topCVal - $topPVal;
                 $topSign = $topDiff >= 0 ? '+' : '';
                 $lines[] = '';
-                $lines[] = "{$labelMap[$topKey]['label']} = {$topShare}% dari bersih ({$topSign}{$topDiff} vs {$pShort})";
+                $lines[] = "{$labelMap[$topKey]['label']} = {$topShare}% dari total ({$topSign}{$topDiff} vs {$pShort})";
             }
 
             if ($activeUnit === 'ALL') {
@@ -1638,6 +1636,28 @@ class GasBridgeController extends Controller
                     'text' => $cachedViews[$activeUnit]['text'],
                     'reply_markup' => $cachedViews[$activeUnit]['reply_markup'],
                 ];
+            }
+
+            // Pada cold container Vercel: coba endpoint ringan Apps Script (?action=getTelegramViews, ~5 KB dari CacheService)
+            $webAppUrl = (string) config('services.google_sheets.webapp_url');
+            if ($webAppUrl !== '') {
+                try {
+                    $liteRes = Http::connectTimeout(3)->timeout(4)->withOptions(['allow_redirects' => true])->get($webAppUrl, ['action' => 'getTelegramViews']);
+                    if ($liteRes->successful()) {
+                        $liteJson = $liteRes->json();
+                        $liteViews = $liteJson['views'] ?? null;
+                        if (is_array($liteViews) && isset($liteViews[$activeUnit]['text'])) {
+                            $this->writeCachedTelegramViews($liteViews, 900);
+                            return [
+                                'success' => true,
+                                'text' => $liteViews[$activeUnit]['text'],
+                                'reply_markup' => $liteViews[$activeUnit]['reply_markup'],
+                            ];
+                        }
+                    }
+                } catch (\Throwable $e) {
+                    Log::info('Lightweight getTelegramViews fallback to getDashboardData: ' . $e->getMessage());
+                }
             }
         }
 
