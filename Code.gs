@@ -1130,7 +1130,7 @@ function buildTelegramReportPayload_(fixedRecs, mobileRecs, unitFilter) {
     });
   }
 
-  const msg = `<pre>${escTgHtml(lines.join('\n'))}</pre>\n🔗 <a href="https://dashboard-mata.vercel.app">Buka Dashboard MATA</a>`;
+  const msg = `<pre><code class="language-text">${escTgHtml(lines.join('\n'))}</code></pre>\n🔗 <a href="https://dashboard-mata.vercel.app">Buka Dashboard MATA</a>`;
 
   const btnLbl = function(code, label) { return (activeUnit === code ? '✓ ' : '') + label; };
   const replyMarkup = {

@@ -1308,7 +1308,7 @@ class GasBridgeController extends Controller
      */
     protected function telegramViewsCachePath(): string
     {
-        return sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'mata_tg_views_v1.json';
+        return sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'mata_tg_views_v2.json';
     }
 
     /**
@@ -1595,7 +1595,7 @@ class GasBridgeController extends Controller
                 }
             }
 
-            $msg = '<pre>' . $escTg(implode("\n", $lines)) . "</pre>\n🔗 <a href=\"https://dashboard-mata.vercel.app\">Buka Dashboard MATA</a>";
+            $msg = '<pre><code class="language-text">' . $escTg(implode("\n", $lines)) . "</code></pre>\n🔗 <a href=\"https://dashboard-mata.vercel.app\">Buka Dashboard MATA</a>";
 
             $btnLbl = fn(string $code, string $label): string => ($activeUnit === $code ? '✓ ' : '') . $label;
             $replyMarkup = [
