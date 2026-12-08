@@ -84,11 +84,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($reqUri === '/mata-api/
                 $compact = preg_replace('/[^a-z]/', '', $baseCmd);
                 $unitKey = match ($compact) {
                     'laporan', 'report', 'start' => (!empty($parts[1]) ? (match (strtoupper(preg_replace('/[^a-zA-Z]/', '', $parts[1]))) {
+                        'ALL', 'ALLUNIT' => 'ALL',
                         'CCSEMARANG', 'SEMARANG' => 'CC SEMARANG',
                         'CCBANDUNG', 'BANDUNG' => 'CC BANDUNG',
                         'ECARESEMARANG' => 'ECARE SEMARANG',
                         'ECAREBANDUNG' => 'ECARE BANDUNG',
-                        default => 'ALL',
+                        default => null,
                     }) : 'ALL'),
                     'laporanall', 'laporanallunit' => 'ALL',
                     'laporanccsemarang' => 'CC SEMARANG',

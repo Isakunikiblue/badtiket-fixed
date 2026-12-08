@@ -1746,11 +1746,23 @@ class GasBridgeController extends Controller
         if (!empty($update['message']['text'])) {
             $txt = trim((string) $update['message']['text']);
             $chatId = (string) ($update['message']['chat']['id'] ?? '');
-            $unitCmd = $this->resolveTelegramUnitCommand($txt);
-            if ($chatId !== '' && $unitCmd !== null) {
-                $built = $this->buildTelegramReportPayload($unitCmd, false);
-                $markup = $unitCmd === 'ALL' ? $built['reply_markup'] : null;
-                $this->sendTelegramRaw($built['text'], $markup, $chatId);
+            if ($chatId !== '' && $txt !== '' && $txt[0] === '/') {
+                $unitCmd = $this->resolveTelegramUnitCommand($txt);
+                if ($unitCmd === '__TYPO__') {
+                    $escCmd = htmlspecialchars(explode(' ', $txt)[0], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+                    $helpMsg = "❓ Perintah <code>{$escCmd}</code> tidak dikenali.\n\n"
+                        . "Silakan klik atau ketik salah satu perintah berikut:\n"
+                        . "• /laporan — ALL UNIT\n"
+                        . "• /laporanccsemarang — CC SEMARANG\n"
+                        . "• /laporanccbandung — CC BANDUNG\n"
+                        . "• /laporanecaresemarang — ECARE SEMARANG\n"
+                        . "• /laporanecarebandung — ECARE BANDUNG";
+                    $this->sendTelegramRaw($helpMsg, null, $chatId);
+                } elseif ($unitCmd !== null) {
+                    $built = $this->buildTelegramReportPayload($unitCmd, false);
+                    $markup = $unitCmd === 'ALL' ? $built['reply_markup'] : null;
+                    $this->sendTelegramRaw($built['text'], $markup, $chatId);
+                }
             }
         }
 
@@ -1758,7 +1770,7 @@ class GasBridgeController extends Controller
     }
 
     /**
-     * Petakan command Telegram (/laporan, /laporanccsemarang, /laporanccbandung, /laporanecaresemarang, /laporanecarebandung)
+     * Petakan command Telegram (/laporan, /laporanccsemarang, dst.) dan deteksi typo awalan /lapor*
      */
     protected function resolveTelegramUnitCommand(string $text): ?string
     {
@@ -1770,14 +1782,16 @@ class GasBridgeController extends Controller
         $baseCmd = strtolower(explode('@', $parts[0])[0]);
         $compact = preg_replace('/[^a-z]/', '', $baseCmd);
 
-        return match ($compact) {
+        $mapped = match ($compact) {
             'laporan', 'report', 'start' => (function () use ($parts): string {
                 if (!empty($parts[1])) {
                     $arg = strtoupper(preg_replace('/[^a-zA-Z]/', '', $parts[1]));
+                    if ($arg === 'ALL' || $arg === 'ALLUNIT') return 'ALL';
                     if ($arg === 'CCSEMARANG' || $arg === 'SEMARANG') return 'CC SEMARANG';
                     if ($arg === 'CCBANDUNG' || $arg === 'BANDUNG') return 'CC BANDUNG';
                     if ($arg === 'ECARESEMARANG') return 'ECARE SEMARANG';
                     if ($arg === 'ECAREBANDUNG') return 'ECARE BANDUNG';
+                    return '__TYPO__';
                 }
                 return 'ALL';
             })(),
@@ -1788,6 +1802,14 @@ class GasBridgeController extends Controller
             'laporanecarebandung' => 'ECARE BANDUNG',
             default => null,
         };
+
+        if ($mapped !== null) {
+            return $mapped;
+        }
+        if (str_starts_with($compact, 'lapor')) {
+            return '__TYPO__';
+        }
+        return null;
     }
 
     /**
