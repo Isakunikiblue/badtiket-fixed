@@ -1197,7 +1197,9 @@ function getAllTelegramUnitViews_(preloadedFixed, preloadedMobile) {
 }
 
 /**
- * Menghasilkan dan mengirimkan laporan Telegram serta pre-warm seluruh filter unit ke Vercel webhook cache
+ * Menghasilkan dan mengirimkan laporan Telegram:
+ * - Tanpa parameter (jadwal 07:00 & 15:00 WIB / trigger umum): kirim ALL UNIT + 4 unit masing-masing secara berurutan
+ * - Dengan parameter unitFilter (mis. 'CC SEMARANG'): kirim hanya unit tersebut
  */
 function generateTelegramMtdReport(unitFilter) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -1211,28 +1213,55 @@ function generateTelegramMtdReport(unitFilter) {
   const mobileRecs = sheetMobile ? extractSheetRecords_(sheetMobile, tz, sortAlphaNum).rawRecords : [];
 
   const views = getAllTelegramUnitViews_(fixedRecs, mobileRecs);
-  const normFilter = String(unitFilter || 'ALL').trim().toUpperCase();
-  const activeUnit = views[normFilter] ? normFilter : 'ALL';
-  const sendRes = sendTelegramMessage(views[activeUnit].text, 'HTML', views[activeUnit].reply_markup);
+  const hasExplicitUnit = unitFilter !== undefined && unitFilter !== null && String(unitFilter).trim() !== '';
 
-  // Pre-warm seluruh variasi unit ke Vercel /tmp cache agar perpindahan tombol unit di Telegram instan
+  let sendRes = { success: true, sent: [] };
+  if (hasExplicitUnit) {
+    const normFilter = String(unitFilter).trim().toUpperCase();
+    const activeUnit = views[normFilter] ? normFilter : 'ALL';
+    const markup = activeUnit === 'ALL' ? views[activeUnit].reply_markup : null;
+    sendRes = sendTelegramMessage(views[activeUnit].text, 'HTML', markup);
+  } else {
+    const sequence = ['ALL', 'CC SEMARANG', 'CC BANDUNG', 'ECARE SEMARANG', 'ECARE BANDUNG'];
+    sequence.forEach(function(u, idx) {
+      if (idx > 0 && typeof Utilities !== 'undefined' && typeof Utilities.sleep === 'function') {
+        Utilities.sleep(250);
+      }
+      const markup = u === 'ALL' ? views[u].reply_markup : null;
+      const r = sendTelegramMessage(views[u].text, 'HTML', markup);
+      sendRes.sent.push({ unit: u, success: !!(r && r.success) });
+      if (!r || !r.success) sendRes.success = false;
+    });
+  }
+
+  // Pre-warm seluruh variasi unit ke Vercel /tmp cache + pastikan Telegram webhook tetap aktif (self-healing)
   try {
-    if (typeof Utilities !== 'undefined' && typeof Utilities.computeHmacSha256Signature === 'function') {
-      const props = PropertiesService.getScriptProperties();
-      const token = props.getProperty('TELEGRAM_BOT_TOKEN') || TELEGRAM_CONFIG.BOT_TOKEN;
-      if (token) {
-        const sigBytes = Utilities.computeHmacSha256Signature('mata_tg_prewarm', token);
-        const sigHex = sigBytes.map(function(b) { return ('0' + (b & 0xFF).toString(16)).slice(-2); }).join('');
-        UrlFetchApp.fetch('https://dashboard-mata.vercel.app/mata-api/telegram-webhook', {
+    const props = PropertiesService.getScriptProperties();
+    const token = props.getProperty('TELEGRAM_BOT_TOKEN') || TELEGRAM_CONFIG.BOT_TOKEN;
+    if (token && typeof Utilities !== 'undefined' && typeof Utilities.computeHmacSha256Signature === 'function') {
+      const sigBytes = Utilities.computeHmacSha256Signature('mata_tg_prewarm', token);
+      const sigHex = sigBytes.map(function(b) { return ('0' + (b & 0xFF).toString(16)).slice(-2); }).join('');
+      UrlFetchApp.fetch('https://dashboard-mata.vercel.app/mata-api/telegram-webhook', {
+        method: 'post',
+        contentType: 'application/json',
+        payload: JSON.stringify({ prewarm: { sig: sigHex, views: views } }),
+        muteHttpExceptions: true
+      });
+
+      const whRes = UrlFetchApp.fetch('https://api.telegram.org/bot' + token + '/getWebhookInfo', { muteHttpExceptions: true });
+      const whJson = JSON.parse(whRes.getContentText() || '{}');
+      const targetWhUrl = 'https://dashboard-mata.vercel.app/mata-api/telegram-webhook';
+      if (whJson && whJson.ok && whJson.result && whJson.result.url !== targetWhUrl) {
+        UrlFetchApp.fetch('https://api.telegram.org/bot' + token + '/setWebhook', {
           method: 'post',
           contentType: 'application/json',
-          payload: JSON.stringify({ prewarm: { sig: sigHex, views: views } }),
+          payload: JSON.stringify({ url: targetWhUrl, allowed_updates: ['message', 'callback_query'] }),
           muteHttpExceptions: true
         });
       }
     }
   } catch (e) {
-    Logger.log('Prewarm Vercel telegram views skipped: ' + e.toString());
+    Logger.log('Prewarm/webhook check skipped: ' + e.toString());
   }
 
   return sendRes;

@@ -1746,13 +1746,48 @@ class GasBridgeController extends Controller
         if (!empty($update['message']['text'])) {
             $txt = trim((string) $update['message']['text']);
             $chatId = (string) ($update['message']['chat']['id'] ?? '');
-            if ($chatId !== '' && (str_starts_with($txt, '/laporan') || str_starts_with($txt, '/start') || str_starts_with($txt, '/report'))) {
-                $built = $this->buildTelegramReportPayload('ALL', false);
-                $this->sendTelegramRaw($built['text'], $built['reply_markup'], $chatId);
+            $unitCmd = $this->resolveTelegramUnitCommand($txt);
+            if ($chatId !== '' && $unitCmd !== null) {
+                $built = $this->buildTelegramReportPayload($unitCmd, false);
+                $markup = $unitCmd === 'ALL' ? $built['reply_markup'] : null;
+                $this->sendTelegramRaw($built['text'], $markup, $chatId);
             }
         }
 
         return response()->json(['ok' => true]);
+    }
+
+    /**
+     * Petakan command Telegram (/laporan, /laporanccsemarang, /laporanccbandung, /laporanecaresemarang, /laporanecarebandung)
+     */
+    protected function resolveTelegramUnitCommand(string $text): ?string
+    {
+        $trimmed = trim($text);
+        if ($trimmed === '' || $trimmed[0] !== '/') {
+            return null;
+        }
+        $parts = preg_split('/\s+/', $trimmed, 2);
+        $baseCmd = strtolower(explode('@', $parts[0])[0]);
+        $compact = preg_replace('/[^a-z]/', '', $baseCmd);
+
+        return match ($compact) {
+            'laporan', 'report', 'start' => (function () use ($parts): string {
+                if (!empty($parts[1])) {
+                    $arg = strtoupper(preg_replace('/[^a-zA-Z]/', '', $parts[1]));
+                    if ($arg === 'CCSEMARANG' || $arg === 'SEMARANG') return 'CC SEMARANG';
+                    if ($arg === 'CCBANDUNG' || $arg === 'BANDUNG') return 'CC BANDUNG';
+                    if ($arg === 'ECARESEMARANG') return 'ECARE SEMARANG';
+                    if ($arg === 'ECAREBANDUNG') return 'ECARE BANDUNG';
+                }
+                return 'ALL';
+            })(),
+            'laporanall', 'laporanallunit' => 'ALL',
+            'laporanccsemarang' => 'CC SEMARANG',
+            'laporanccbandung' => 'CC BANDUNG',
+            'laporanecaresemarang' => 'ECARE SEMARANG',
+            'laporanecarebandung' => 'ECARE BANDUNG',
+            default => null,
+        };
     }
 
     /**
