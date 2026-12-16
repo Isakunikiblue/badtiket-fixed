@@ -138,9 +138,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($reqUri === '/mata-api/
                             'parse_mode' => 'HTML',
                             'disable_web_page_preview' => true,
                         ];
-                        if ($resolved[1] === 'ALL' && !empty($view['reply_markup'])) {
-                            $payload['reply_markup'] = $view['reply_markup'];
-                        }
                         $ch = curl_init("https://api.telegram.org/bot{$botToken}/sendMessage");
                         curl_setopt_array($ch, [
                             CURLOPT_POST => true,

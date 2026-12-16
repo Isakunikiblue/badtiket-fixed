@@ -1146,27 +1146,7 @@ function buildTelegramReportPayload_(fixedRecs, mobileRecs, unitFilter, productF
 
   const msg = `<pre><code class="language-text">${escTgHtml(lines.join('\n'))}</code></pre>\n🔗 <a href="https://dashboard-mata.vercel.app">Buka Dashboard MATA</a>`;
 
-  const btnLbl = function(code, label) { return (activeUnit === code ? '✓ ' : '') + label; };
-  const prodBtn = function(code, label) { return (activeProduct === code ? '✓ ' : '') + label; };
-  const replyMarkup = {
-    inline_keyboard: [
-      [
-        { text: prodBtn('FIXED', '🌐 Fixed'), callback_data: 'mata_unit:FIXED:' + activeUnit },
-        { text: prodBtn('MOBILE', '📱 Mobile'), callback_data: 'mata_unit:MOBILE:' + activeUnit }
-      ],
-      [
-        { text: btnLbl('ALL', 'All Unit'), callback_data: 'mata_unit:' + activeProduct + ':ALL' },
-        { text: btnLbl('CC SEMARANG', 'CC Semarang'), callback_data: 'mata_unit:' + activeProduct + ':CC SEMARANG' },
-        { text: btnLbl('CC BANDUNG', 'CC Bandung'), callback_data: 'mata_unit:' + activeProduct + ':CC BANDUNG' }
-      ],
-      [
-        { text: btnLbl('ECARE SEMARANG', 'ECARE Semarang'), callback_data: 'mata_unit:' + activeProduct + ':ECARE SEMARANG' },
-        { text: btnLbl('ECARE BANDUNG', 'ECARE Bandung'), callback_data: 'mata_unit:' + activeProduct + ':ECARE Bandung' }
-      ]
-    ]
-  };
-
-  return { text: msg, reply_markup: replyMarkup, activeUnit: activeUnit, activeProduct: activeProduct };
+  return { text: msg, reply_markup: null, activeUnit: activeUnit, activeProduct: activeProduct };
 }
 
 /**
@@ -1217,7 +1197,7 @@ function getAllTelegramUnitViews_(preloadedFixed, preloadedMobile) {
 
 /**
  * Menghasilkan dan mengirimkan laporan Telegram:
- * - Tanpa parameter (jadwal 07:00 & 15:00 WIB): kirim 5 laporan FIXED + 5 laporan MOBILE berurutan
+ * - Tanpa parameter (jadwal 07:00 & 15:00 WIB): kirim langsung 2 laporan (FIXED ALL UNIT & MOBILE ALL UNIT) tanpa tombol inline
  * - Dengan parameter unitFilter & productFilter: kirim hanya target spesifik tersebut
  */
 function generateTelegramMtdReport(unitFilter, productFilter) {
@@ -1240,24 +1220,17 @@ function generateTelegramMtdReport(unitFilter, productFilter) {
     const activeProd = String(productFilter || 'FIXED').trim().toUpperCase() === 'MOBILE' ? 'MOBILE' : 'FIXED';
     const normFilter = String(unitFilter || 'ALL').trim().toUpperCase();
     const key = views[activeProd + ':' + normFilter] ? (activeProd + ':' + normFilter) : (activeProd + ':ALL');
-    const markup = key.endsWith(':ALL') ? views[key].reply_markup : null;
-    sendRes = sendTelegramMessage(views[key].text, 'HTML', markup);
+    sendRes = sendTelegramMessage(views[key].text, 'HTML', null);
   } else {
     const prodList = ['FIXED', 'MOBILE'];
-    const unitSeq = ['ALL', 'CC SEMARANG', 'CC BANDUNG', 'ECARE SEMARANG', 'ECARE BANDUNG'];
-    let step = 0;
-    prodList.forEach(function(p) {
-      unitSeq.forEach(function(u) {
-        if (step > 0 && typeof Utilities !== 'undefined' && typeof Utilities.sleep === 'function') {
-          Utilities.sleep(300);
-        }
-        step++;
-        const k = p + ':' + u;
-        const markup = u === 'ALL' ? views[k].reply_markup : null;
-        const r = sendTelegramMessage(views[k].text, 'HTML', markup);
-        sendRes.sent.push({ product: p, unit: u, success: !!(r && r.success) });
-        if (!r || !r.success) sendRes.success = false;
-      });
+    prodList.forEach(function(p, idx) {
+      if (idx > 0 && typeof Utilities !== 'undefined' && typeof Utilities.sleep === 'function') {
+        Utilities.sleep(300);
+      }
+      const k = p + ':ALL';
+      const r = sendTelegramMessage(views[k].text, 'HTML', null);
+      sendRes.sent.push({ product: p, unit: 'ALL', success: !!(r && r.success) });
+      if (!r || !r.success) sendRes.success = false;
     });
   }
 

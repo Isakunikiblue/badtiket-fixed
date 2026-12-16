@@ -1603,29 +1603,9 @@ class GasBridgeController extends Controller
 
             $msg = '<pre><code class="language-text">' . $escTg(implode("\n", $lines)) . "</code></pre>\n🔗 <a href=\"https://dashboard-mata.vercel.app\">Buka Dashboard MATA</a>";
 
-                $btnLbl = fn(string $code, string $label): string => ($activeUnit === $code ? '✓ ' : '') . $label;
-                $prodBtn = fn(string $code, string $label): string => ($activeProduct === $code ? '✓ ' : '') . $label;
-                $replyMarkup = [
-                    'inline_keyboard' => [
-                        [
-                            ['text' => $prodBtn('FIXED', '🌐 Fixed'), 'callback_data' => 'mata_unit:FIXED:' . $activeUnit],
-                            ['text' => $prodBtn('MOBILE', '📱 Mobile'), 'callback_data' => 'mata_unit:MOBILE:' . $activeUnit],
-                        ],
-                        [
-                            ['text' => $btnLbl('ALL', 'All Unit'), 'callback_data' => "mata_unit:{$activeProduct}:ALL"],
-                            ['text' => $btnLbl('CC SEMARANG', 'CC Semarang'), 'callback_data' => "mata_unit:{$activeProduct}:CC SEMARANG"],
-                            ['text' => $btnLbl('CC BANDUNG', 'CC Bandung'), 'callback_data' => "mata_unit:{$activeProduct}:CC BANDUNG"],
-                        ],
-                        [
-                            ['text' => $btnLbl('ECARE SEMARANG', 'ECARE Semarang'), 'callback_data' => "mata_unit:{$activeProduct}:ECARE SEMARANG"],
-                            ['text' => $btnLbl('ECARE BANDUNG', 'ECARE Bandung'), 'callback_data' => "mata_unit:{$activeProduct}:ECARE BANDUNG"],
-                        ],
-                    ],
-                ];
-
                 $views["{$activeProduct}:{$activeUnit}"] = [
                     'text' => $msg,
-                    'reply_markup' => $replyMarkup,
+                    'reply_markup' => null,
                 ];
             }
         }
@@ -1694,7 +1674,7 @@ class GasBridgeController extends Controller
     protected function sendTelegramMtdReport(string $unitFilter = 'ALL', string $productFilter = 'FIXED'): array
     {
         $built = $this->buildTelegramReportPayload($unitFilter, false, $productFilter);
-        return $this->sendTelegramRaw($built['text'], $built['reply_markup']);
+        return $this->sendTelegramRaw($built['text'], null);
     }
 
     /**
@@ -1788,8 +1768,7 @@ class GasBridgeController extends Controller
                     $this->sendTelegramRaw($helpMsg, null, $chatId);
                 } elseif (is_array($resolved)) {
                     $built = $this->buildTelegramReportPayload($resolved['unit'], false, $resolved['product']);
-                    $markup = $resolved['unit'] === 'ALL' ? $built['reply_markup'] : null;
-                    $this->sendTelegramRaw($built['text'], $markup, $chatId);
+                    $this->sendTelegramRaw($built['text'], null, $chatId);
                 }
             }
         }
