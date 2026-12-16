@@ -6,6 +6,7 @@ if (function_exists('header_remove')) {
     @header_remove('Server');
 }
 @ini_set('expose_php', 'off');
+@ini_set('display_errors', '0');
 
 // Fast-path Telegram Webhook Unit Switch (~2ms PHP tanpa boot Laravel bila /tmp cache hangat)
 $reqUri = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
@@ -74,9 +75,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($reqUri === '/mata-api/
                     } while ($active && $status === CURLM_OK);
                     curl_multi_remove_handle($mh, $chEdit);
                     curl_multi_remove_handle($mh, $chAns);
-                    curl_close($chEdit);
-                    curl_close($chAns);
-                    curl_multi_close($mh);
+                    unset($chEdit, $chAns, $mh);
                     header('Content-Type: application/json');
                     echo '{"ok":true}';
                     exit;
@@ -148,7 +147,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($reqUri === '/mata-api/
                             CURLOPT_TIMEOUT => 8,
                         ]);
                         curl_exec($ch);
-                        curl_close($ch);
+                        unset($ch);
                         header('Content-Type: application/json');
                         echo '{"ok":true}';
                         exit;
