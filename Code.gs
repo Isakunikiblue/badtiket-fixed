@@ -893,10 +893,12 @@ function testTelegramConnection() {
 /**
  * Membangun payload pesan + tombol inline untuk unit tertentu (format 1 blok copy + Kategori Bersih penuh)
  */
-function buildTelegramReportPayload_(fixedRecs, mobileRecs, unitFilter) {
-  const allRecords = fixedRecs.concat(mobileRecs);
+function buildTelegramReportPayload_(fixedRecs, mobileRecs, unitFilter, productFilter) {
+  const activeProduct = String(productFilter || 'FIXED').trim().toUpperCase() === 'MOBILE' ? 'MOBILE' : 'FIXED';
+  const productPool = activeProduct === 'MOBILE' ? (mobileRecs || []) : (fixedRecs || []);
+  const targetMtdPool = productPool.length > 0 ? productPool : [];
   const CANONICAL_UNITS = ['CC SEMARANG', 'CC BANDUNG', 'ECARE SEMARANG', 'ECARE BANDUNG'];
-  const CANONICAL_CATS = [
+  const CANONICAL_FIXED_CATS = [
     { key: 'KIP TIDAK SESUAI', label: 'KIP tidak sesuai' },
     { key: 'MANDATORY TICKET', label: 'Mandatory ticket' },
     { key: 'CASE TIDAK PERLU DIESKALASI', label: 'Case tidak perlu dieskalasi' },
@@ -934,7 +936,6 @@ function buildTelegramReportPayload_(fixedRecs, mobileRecs, unitFilter) {
     return String(raw || '').trim().toUpperCase();
   };
 
-  const targetMtdPool = fixedRecs.length > 0 ? fixedRecs : allRecords;
   const monthsInDataset = [];
   const monthSet = new Set();
   targetMtdPool.forEach(function(r) {
@@ -1015,31 +1016,36 @@ function buildTelegramReportPayload_(fixedRecs, mobileRecs, unitFilter) {
     return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   };
   const normCatKey = function(raw) {
-    const u = String(raw || '').trim().toUpperCase();
+    const u = String(raw || '').trim().replace(/\s+/g, ' ').toUpperCase();
     if (!u) return 'LAINNYA';
-    if (u === 'NOMER DUMMY') return 'PENGGUNAAN NOMER DUMMY';
+    if (activeProduct === 'FIXED' && u === 'NOMER DUMMY') return 'PENGGUNAAN NOMER DUMMY';
     return u;
   };
 
-  // Hitung Kategori BERSIH (sesuai permintaan & angka Bersih pada Dashboard MATA)
+  // Hitung Kategori (Fixed pakai 6 kategori baku Dashboard; Mobile dinamis dari data Mobile)
   const catCurrNet = {};
   const catPrevNet = {};
   const labelMap = {};
-  CANONICAL_CATS.forEach(function(item, idx) {
-    catCurrNet[item.key] = 0;
-    catPrevNet[item.key] = 0;
-    labelMap[item.key] = { label: item.label, order: idx };
-  });
+  if (activeProduct === 'FIXED') {
+    CANONICAL_FIXED_CATS.forEach(function(item, idx) {
+      catCurrNet[item.key] = 0;
+      catPrevNet[item.key] = 0;
+      labelMap[item.key] = { label: item.label, order: idx };
+    });
+  }
 
+  let dynOrder = 10;
   currMtdClean.forEach(function(r) {
-    const k = normCatKey(r[11]);
+    const rawCat = String(r[11] || 'Lainnya').trim().replace(/\s+/g, ' ') || 'Lainnya';
+    const k = normCatKey(rawCat);
     catCurrNet[k] = (catCurrNet[k] || 0) + 1;
-    if (!labelMap[k]) labelMap[k] = { label: String(r[11] || 'Lainnya').trim(), order: 99 };
+    if (!labelMap[k]) labelMap[k] = { label: rawCat, order: dynOrder++ };
   });
   prevMtdClean.forEach(function(r) {
-    const k = normCatKey(r[11]);
+    const rawCat = String(r[11] || 'Lainnya').trim().replace(/\s+/g, ' ') || 'Lainnya';
+    const k = normCatKey(rawCat);
     catPrevNet[k] = (catPrevNet[k] || 0) + 1;
-    if (!labelMap[k]) labelMap[k] = { label: String(r[11] || 'Lainnya').trim(), order: 99 };
+    if (!labelMap[k]) labelMap[k] = { label: rawCat, order: dynOrder++ };
   });
 
   const sortedCatKeys = Object.keys(labelMap).sort(function(a, b) {
@@ -1066,10 +1072,11 @@ function buildTelegramReportPayload_(fixedRecs, mobileRecs, unitFilter) {
     if (unitPrev[u] !== undefined) unitPrev[u]++;
   });
 
-  // Satu blok <pre> utuh agar bisa di-copy sekaligus tanpa terbagi-bagi
+  // Satu blok <pre> utuh agar bisa di-copy sekaligus + badge produk jelas ([FIXED] vs [MOBILE])
   const headerUnitLabel = activeUnit === 'ALL' ? 'ALL UNIT' : activeUnit;
+  const prodBadge = activeProduct === 'MOBILE' ? '📱 [MOBILE]' : '🌐 [FIXED]';
   const lines = [];
-  lines.push(`Laporan Bad tiket \u2013 ${headerUnitLabel}`);
+  lines.push(`${prodBadge} Laporan Bad tiket \u2013 ${headerUnitLabel}`);
   lines.push(`${todayDay} ${todayShortName} ${todayYear} | Data terakhir: ${maxDay} ${cShort}`);
   lines.push('\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500');
 
@@ -1080,29 +1087,33 @@ function buildTelegramReportPayload_(fixedRecs, mobileRecs, unitFilter) {
   lines.push('');
 
   lines.push(`KATEGORI (${pShort} \u2192 ${cShort})`);
-  sortedCatKeys.forEach(function(catKey) {
-    const cVal = catCurrNet[catKey] || 0;
-    const pVal = catPrevNet[catKey] || 0;
-    const diff = cVal - pVal;
-    const dot = diff < 0 ? '🟢' : (diff > 0 ? '🔴' : '🟠');
-    let deltaTxt = '0%';
-    let diffNote = '';
-    if (pVal === 0 && cVal > 0) {
-      deltaTxt = 'baru';
-      diffNote = ` (+${cVal})`;
-    } else if (pVal > 0) {
-      const p = Math.round((diff / pVal) * 100);
-      deltaTxt = (p > 0 ? '+' : '') + p + '%';
-      diffNote = diff !== 0 ? ` (${diff > 0 ? '+' : ''}${diff})` : '';
-    }
-    let bar = '';
-    if (cVal > 0) {
-      const len = Math.round((cVal / maxCatCurrNet) * 5);
-      bar = len > 0 ? '█'.repeat(len) : '▏';
-    }
-    lines.push(`${dot} ${labelMap[catKey].label}`);
-    lines.push(`   ${padLeft(pVal, 3)} \u2192 ${padLeft(cVal, 3)}  ${padRight(bar, 5)}  ${padLeft(deltaTxt, 5)}${diffNote}`);
-  });
+  if (sortedCatKeys.length === 0) {
+    lines.push('Belum ada temuan pada periode ini.');
+  } else {
+    sortedCatKeys.forEach(function(catKey) {
+      const cVal = catCurrNet[catKey] || 0;
+      const pVal = catPrevNet[catKey] || 0;
+      const diff = cVal - pVal;
+      const dot = diff < 0 ? '🟢' : (diff > 0 ? '🔴' : '🟠');
+      let deltaTxt = '0%';
+      let diffNote = '';
+      if (pVal === 0 && cVal > 0) {
+        deltaTxt = 'baru';
+        diffNote = ` (+${cVal})`;
+      } else if (pVal > 0) {
+        const p = Math.round((diff / pVal) * 100);
+        deltaTxt = (p > 0 ? '+' : '') + p + '%';
+        diffNote = diff !== 0 ? ` (${diff > 0 ? '+' : ''}${diff})` : '';
+      }
+      let bar = '';
+      if (cVal > 0) {
+        const len = Math.round((cVal / maxCatCurrNet) * 5);
+        bar = len > 0 ? '█'.repeat(len) : '▏';
+      }
+      lines.push(`${dot} ${labelMap[catKey].label}`);
+      lines.push(`   ${padLeft(pVal, 3)} \u2192 ${padLeft(cVal, 3)}  ${padRight(bar, 5)}  ${padLeft(deltaTxt, 5)}${diffNote}`);
+    });
+  }
 
   if (sortedCatKeys.length > 0) {
     const topKey = sortedCatKeys[0];
@@ -1136,35 +1147,40 @@ function buildTelegramReportPayload_(fixedRecs, mobileRecs, unitFilter) {
   const msg = `<pre><code class="language-text">${escTgHtml(lines.join('\n'))}</code></pre>\n🔗 <a href="https://dashboard-mata.vercel.app">Buka Dashboard MATA</a>`;
 
   const btnLbl = function(code, label) { return (activeUnit === code ? '✓ ' : '') + label; };
+  const prodBtn = function(code, label) { return (activeProduct === code ? '✓ ' : '') + label; };
   const replyMarkup = {
     inline_keyboard: [
       [
-        { text: btnLbl('ALL', 'All Unit'), callback_data: 'mata_unit:ALL' },
-        { text: btnLbl('CC SEMARANG', 'CC Semarang'), callback_data: 'mata_unit:CC SEMARANG' },
-        { text: btnLbl('CC BANDUNG', 'CC Bandung'), callback_data: 'mata_unit:CC BANDUNG' }
+        { text: prodBtn('FIXED', '🌐 Fixed'), callback_data: 'mata_unit:FIXED:' + activeUnit },
+        { text: prodBtn('MOBILE', '📱 Mobile'), callback_data: 'mata_unit:MOBILE:' + activeUnit }
       ],
       [
-        { text: btnLbl('ECARE SEMARANG', 'ECARE Semarang'), callback_data: 'mata_unit:ECARE SEMARANG' },
-        { text: btnLbl('ECARE BANDUNG', 'ECARE Bandung'), callback_data: 'mata_unit:ECARE Bandung' }
+        { text: btnLbl('ALL', 'All Unit'), callback_data: 'mata_unit:' + activeProduct + ':ALL' },
+        { text: btnLbl('CC SEMARANG', 'CC Semarang'), callback_data: 'mata_unit:' + activeProduct + ':CC SEMARANG' },
+        { text: btnLbl('CC BANDUNG', 'CC Bandung'), callback_data: 'mata_unit:' + activeProduct + ':CC BANDUNG' }
+      ],
+      [
+        { text: btnLbl('ECARE SEMARANG', 'ECARE Semarang'), callback_data: 'mata_unit:' + activeProduct + ':ECARE SEMARANG' },
+        { text: btnLbl('ECARE BANDUNG', 'ECARE Bandung'), callback_data: 'mata_unit:' + activeProduct + ':ECARE Bandung' }
       ]
     ]
   };
 
-  return { text: msg, reply_markup: replyMarkup, activeUnit: activeUnit };
+  return { text: msg, reply_markup: replyMarkup, activeUnit: activeUnit, activeProduct: activeProduct };
 }
 
 /**
- * Bangun dan cache seluruh 5 variasi unit Telegram (~5 KB) di CacheService Apps Script
+ * Bangun dan cache seluruh 10 variasi Telegram (5 Fixed + 5 Mobile) di CacheService Apps Script
  */
 function getAllTelegramUnitViews_(preloadedFixed, preloadedMobile) {
   let cache = null;
   try {
     if (!preloadedFixed && typeof CacheService !== 'undefined') {
       cache = CacheService.getScriptCache();
-      const cachedRaw = cache.get('mata_tg_views_v4');
+      const cachedRaw = cache.get('mata_tg_views_v5');
       if (cachedRaw) {
         const parsed = JSON.parse(cachedRaw);
-        if (parsed && parsed.ALL) return parsed;
+        if (parsed && parsed['FIXED:ALL'] && parsed['MOBILE:ALL']) return parsed;
       }
     }
   } catch (ignore) {}
@@ -1181,16 +1197,19 @@ function getAllTelegramUnitViews_(preloadedFixed, preloadedMobile) {
     mobileRecs = sheetMobile ? extractSheetRecords_(sheetMobile, tz, sortAlphaNum).rawRecords : [];
   }
 
+  const allProducts = ['FIXED', 'MOBILE'];
   const allUnits = ['ALL', 'CC SEMARANG', 'CC BANDUNG', 'ECARE SEMARANG', 'ECARE BANDUNG'];
   const views = {};
-  allUnits.forEach(function(u) {
-    const built = buildTelegramReportPayload_(fixedRecs, mobileRecs || [], u);
-    views[u] = { text: built.text, reply_markup: built.reply_markup };
+  allProducts.forEach(function(p) {
+    allUnits.forEach(function(u) {
+      const built = buildTelegramReportPayload_(fixedRecs, mobileRecs || [], u, p);
+      views[p + ':' + u] = { text: built.text, reply_markup: built.reply_markup };
+    });
   });
 
   try {
     if (!cache && typeof CacheService !== 'undefined') cache = CacheService.getScriptCache();
-    if (cache) cache.put('mata_tg_views_v4', JSON.stringify(views), 300);
+    if (cache) cache.put('mata_tg_views_v5', JSON.stringify(views), 300);
   } catch (ignore) {}
 
   return views;
@@ -1198,10 +1217,10 @@ function getAllTelegramUnitViews_(preloadedFixed, preloadedMobile) {
 
 /**
  * Menghasilkan dan mengirimkan laporan Telegram:
- * - Tanpa parameter (jadwal 07:00 & 15:00 WIB / trigger umum): kirim ALL UNIT + 4 unit masing-masing secara berurutan
- * - Dengan parameter unitFilter (mis. 'CC SEMARANG'): kirim hanya unit tersebut
+ * - Tanpa parameter (jadwal 07:00 & 15:00 WIB): kirim 5 laporan FIXED + 5 laporan MOBILE berurutan
+ * - Dengan parameter unitFilter & productFilter: kirim hanya target spesifik tersebut
  */
-function generateTelegramMtdReport(unitFilter) {
+function generateTelegramMtdReport(unitFilter, productFilter) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const tz = Session.getScriptTimeZone();
   const sortAlphaNum = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
@@ -1214,27 +1233,35 @@ function generateTelegramMtdReport(unitFilter) {
 
   const views = getAllTelegramUnitViews_(fixedRecs, mobileRecs);
   const hasExplicitUnit = unitFilter !== undefined && unitFilter !== null && String(unitFilter).trim() !== '';
+  const hasExplicitProd = productFilter !== undefined && productFilter !== null && String(productFilter).trim() !== '';
 
   let sendRes = { success: true, sent: [] };
-  if (hasExplicitUnit) {
-    const normFilter = String(unitFilter).trim().toUpperCase();
-    const activeUnit = views[normFilter] ? normFilter : 'ALL';
-    const markup = activeUnit === 'ALL' ? views[activeUnit].reply_markup : null;
-    sendRes = sendTelegramMessage(views[activeUnit].text, 'HTML', markup);
+  if (hasExplicitUnit || hasExplicitProd) {
+    const activeProd = String(productFilter || 'FIXED').trim().toUpperCase() === 'MOBILE' ? 'MOBILE' : 'FIXED';
+    const normFilter = String(unitFilter || 'ALL').trim().toUpperCase();
+    const key = views[activeProd + ':' + normFilter] ? (activeProd + ':' + normFilter) : (activeProd + ':ALL');
+    const markup = key.endsWith(':ALL') ? views[key].reply_markup : null;
+    sendRes = sendTelegramMessage(views[key].text, 'HTML', markup);
   } else {
-    const sequence = ['ALL', 'CC SEMARANG', 'CC BANDUNG', 'ECARE SEMARANG', 'ECARE BANDUNG'];
-    sequence.forEach(function(u, idx) {
-      if (idx > 0 && typeof Utilities !== 'undefined' && typeof Utilities.sleep === 'function') {
-        Utilities.sleep(250);
-      }
-      const markup = u === 'ALL' ? views[u].reply_markup : null;
-      const r = sendTelegramMessage(views[u].text, 'HTML', markup);
-      sendRes.sent.push({ unit: u, success: !!(r && r.success) });
-      if (!r || !r.success) sendRes.success = false;
+    const prodList = ['FIXED', 'MOBILE'];
+    const unitSeq = ['ALL', 'CC SEMARANG', 'CC BANDUNG', 'ECARE SEMARANG', 'ECARE BANDUNG'];
+    let step = 0;
+    prodList.forEach(function(p) {
+      unitSeq.forEach(function(u) {
+        if (step > 0 && typeof Utilities !== 'undefined' && typeof Utilities.sleep === 'function') {
+          Utilities.sleep(300);
+        }
+        step++;
+        const k = p + ':' + u;
+        const markup = u === 'ALL' ? views[k].reply_markup : null;
+        const r = sendTelegramMessage(views[k].text, 'HTML', markup);
+        sendRes.sent.push({ product: p, unit: u, success: !!(r && r.success) });
+        if (!r || !r.success) sendRes.success = false;
+      });
     });
   }
 
-  // Pre-warm seluruh variasi unit ke Vercel /tmp cache + pastikan Telegram webhook tetap aktif (self-healing)
+  // Pre-warm seluruh 10 variasi ke Vercel /tmp cache + pastikan Telegram webhook tetap aktif
   try {
     const props = PropertiesService.getScriptProperties();
     const token = props.getProperty('TELEGRAM_BOT_TOKEN') || TELEGRAM_CONFIG.BOT_TOKEN;
