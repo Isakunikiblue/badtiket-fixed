@@ -3157,7 +3157,12 @@
                     title="Perkecil atau perbesar menu samping" aria-label="Perkecil atau perbesar menu samping">
                     <i class="fa-solid fa-bars"></i>
                 </button>
-                <div class="mata-brand-mark" aria-hidden="true">M</div>
+                <div class="mata-brand-mark" aria-hidden="true" title="Dashboard MATA">
+                    <svg viewBox="0 0 36 24" width="22" height="15" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <path d="M2.5 12C7.2 5 12.8 2.2 18 2.2C23.2 2.2 28.8 5 33.5 12C28.8 19 23.2 21.8 18 21.8C12.8 21.8 7.2 19 2.5 12Z" stroke="#FFFFFF" stroke-width="3" stroke-linejoin="round"/>
+                        <circle cx="18" cy="12" r="4.6" fill="#FFFFFF"/>
+                    </svg>
+                </div>
                 <div>
                     <div class="d-flex align-items-baseline gap-2 flex-wrap">
                         <h1 class="top-header-title">Dashboard MATA</h1>
