@@ -427,6 +427,11 @@
   color: var(--login-placeholder);
 }
 
+.login-input-wrap input::-ms-reveal,
+.login-input-wrap input::-ms-clear {
+  display: none;
+}
+
 .toggle-password-btn {
   min-width: 36px;
   min-height: 36px;

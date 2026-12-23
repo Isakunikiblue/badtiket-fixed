@@ -2808,7 +2808,7 @@
             <div class="login-input-wrap" id="loginPassWrap">
               <i class="fa-solid fa-lock login-input-icon" aria-hidden="true"></i>
               <input type="password" id="loginPass" placeholder="Masukkan password" autocomplete="current-password">
-              <button type="button" class="toggle-password-btn" id="togglePasswordBtn" onclick="togglePasswordVisibility()" aria-label="Tampilkan password" aria-pressed="false">
+              <button type="button" class="toggle-password-btn" id="togglePasswordBtn" aria-label="Tampilkan password" aria-pressed="false">
                 <i class="fa-regular fa-eye" id="togglePasswordIcon" aria-hidden="true"></i>
               </button>
             </div>
