@@ -4962,7 +4962,6 @@
                         <div>
                             <p class="hero-kicker">PANDUAN</p>
                             <h1 class="guide-hero-title">Panduan penggunaan</h1>
-                            <p class="guide-hero-intro">Pelajari cara membaca Dashboard MATA dalam 5 menit.</p>
                         </div>
                         <div class="guide-hero-right">
                             <div class="guide-hero-actions no-print">
