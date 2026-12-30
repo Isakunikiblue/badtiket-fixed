@@ -76,7 +76,7 @@ function doGet(e) {
 
     // Trigger pengiriman laporan Telegram Harian & MTD Period Comparison
     if (action === 'sendTelegramReport') {
-      return jsonOut(generateTelegramMtdReport());
+      return jsonOut(generateTelegramMtdReport(params.unit || '', params.product || ''));
     }
 
     // Uji coba koneksi bot Telegram
@@ -1218,22 +1218,33 @@ function generateTelegramMtdReport(unitFilter, productFilter) {
   const hasExplicitProd = typeof productFilter === 'string' && productFilter.trim() !== '';
 
   let sendRes = { success: true, sent: [] };
-  if (hasExplicitUnit || hasExplicitProd) {
-    const activeProd = String(productFilter || 'FIXED').trim().toUpperCase() === 'MOBILE' ? 'MOBILE' : 'FIXED';
-    const normFilter = String(unitFilter || 'ALL').trim().toUpperCase();
-    const key = views[activeProd + ':' + normFilter] ? (activeProd + ':' + normFilter) : (activeProd + ':ALL');
-    sendRes = sendTelegramMessage(views[key].text, 'HTML', null);
-  } else {
+  const normProd = hasExplicitProd ? productFilter.trim().toUpperCase() : '';
+  const normUnit = hasExplicitUnit ? unitFilter.trim().toUpperCase() : 'ALL';
+  const sendBoth = (!hasExplicitUnit && !hasExplicitProd) || normProd === 'BOTH' || normProd === 'ALL';
+
+  if (sendBoth) {
     const prodList = ['FIXED', 'MOBILE'];
     prodList.forEach(function(p, idx) {
       if (idx > 0 && typeof Utilities !== 'undefined' && typeof Utilities.sleep === 'function') {
         Utilities.sleep(300);
       }
-      const k = p + ':ALL';
+      const resolvedUnit = views[p + ':' + normUnit] ? normUnit : 'ALL';
+      const k = p + ':' + resolvedUnit;
       const r = sendTelegramMessage(views[k].text, 'HTML', null);
-      sendRes.sent.push({ product: p, unit: 'ALL', success: !!(r && r.success) });
+      sendRes.sent.push({ product: p, unit: resolvedUnit, success: !!(r && r.success) });
       if (!r || !r.success) sendRes.success = false;
     });
+  } else {
+    const activeProd = normProd === 'MOBILE' ? 'MOBILE' : 'FIXED';
+    const resolvedUnit = views[activeProd + ':' + normUnit] ? normUnit : 'ALL';
+    const key = activeProd + ':' + resolvedUnit;
+    const r = sendTelegramMessage(views[key].text, 'HTML', null);
+    sendRes = {
+      success: !!(r && r.success),
+      sent: [{ product: activeProd, unit: resolvedUnit, success: !!(r && r.success) }],
+      result: r ? r.result : null,
+      error: r ? r.error : null
+    };
   }
 
   // Pre-warm seluruh 10 variasi ke Vercel /tmp cache + pastikan Telegram webhook tetap aktif

@@ -2461,6 +2461,9 @@
                         body: JSON.stringify(payload)
                     })
                     .then(r => {
+                        if (action === 'sendTelegramReport') {
+                            return r.json().catch(() => ({ success: false, error: 'HTTP ' + r.status }));
+                        }
                         if (!r.ok) throw new Error('HTTP ' + r.status);
                         return r.json();
                     })
@@ -2468,6 +2471,11 @@
                         if (onSuccess) onSuccess(res);
                     })
                     .catch(err => {
+                        if (action === 'sendTelegramReport') {
+                            if (onFail) onFail(err);
+                            else console.error('RPC error [' + action + ']:', err);
+                            return;
+                        }
                         console.warn('POST RPC error [' + action + '], mencoba fallback GET...', err);
                         let qUrl = '/mata-api/rpc?action=' + encodeURIComponent(action);
                         for (const k in payload) {
@@ -2556,6 +2564,13 @@
                         },
                         exportActivityLogs: function (requester) {
                             executeApiCall('exportActivityLogs', { requesterUsername: requester }, successCb, failCb);
+                        },
+                        sendTelegramReport: function (unit, product, forceRefresh) {
+                            executeApiCall('sendTelegramReport', {
+                                unit: unit || 'ALL',
+                                product: product || 'BOTH',
+                                forceRefresh: forceRefresh !== false
+                            }, successCb, failCb);
                         }
                     };
 
@@ -3171,6 +3186,10 @@
                 </div>
             </div>
             <div class="top-header-right">
+                <button type="button" class="mata-telegram-trigger-btn" id="btnTopSendTelegram" onclick="openTelegramReportModal()" title="Kirim laporan Fixed atau Mobile ke Telegram" style="display:none;">
+                    <i class="fa-solid fa-paper-plane" aria-hidden="true"></i>
+                    <span>Kirim Telegram</span>
+                </button>
                 <button type="button" class="mata-theme-toggle-btn" id="btnMataThemeToggle" onclick="toggleMataTheme()" title="Ganti tampilan terang atau gelap">
                     <i class="fa-solid fa-moon" aria-hidden="true"></i>
                     <span>Mode gelap</span>
@@ -3243,6 +3262,11 @@
                     style="display:none;">
                     <i class="fa-solid fa-clock-rotate-left me-2" aria-hidden="true"></i>
                     <span class="nav-text">Log Aktivitas</span>
+                </a>
+                <a class="nav-link" id="navSendTelegram" href="#" onclick="openTelegramReportModal(); return false;"
+                    style="display:none;">
+                    <i class="fa-solid fa-paper-plane me-2" aria-hidden="true"></i>
+                    <span class="nav-text">Kirim Telegram</span>
                 </a>
 
                 <hr class="mx-2 my-2">
@@ -5080,6 +5104,62 @@
         </div>
     </div>
 
+    <div class="modal fade" id="telegramSendModal" tabindex="-1" aria-labelledby="telegramSendModalTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered" style="max-width: 480px;">
+            <div class="modal-content mata-modal-content border-0 shadow-lg rounded-4">
+                <div class="modal-header text-white py-3 px-4"
+                    style="background: linear-gradient(135deg, #7E0025 0%, #A30030 100%); border-top-left-radius: 16px; border-top-right-radius: 16px;">
+                    <h5 class="modal-title fw-bold mb-0" id="telegramSendModalTitle"><i
+                            class="fa-solid fa-paper-plane me-2" aria-hidden="true"></i>Kirim Laporan Telegram</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"
+                        aria-label="Tutup"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <div id="tgSendStatusAlert" class="tg-send-alert d-none" role="status" aria-live="polite"></div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold text-muted d-block mb-2">Pilih Produk Laporan</label>
+                        <div class="tg-product-grid" role="group" aria-label="Pilih produk laporan Telegram">
+                            <button type="button" class="tg-product-option is-active" data-product="BOTH" aria-pressed="true" onclick="selectTelegramProduct('BOTH')">
+                                <span class="tg-product-title">Fixed &amp; Mobile</span>
+                                <span class="tg-product-desc">Kirim keduanya sekaligus</span>
+                            </button>
+                            <button type="button" class="tg-product-option" data-product="FIXED" aria-pressed="false" onclick="selectTelegramProduct('FIXED')">
+                                <span class="tg-product-title">Fixed</span>
+                                <span class="tg-product-desc">Laporan Fixed saja</span>
+                            </button>
+                            <button type="button" class="tg-product-option" data-product="MOBILE" aria-pressed="false" onclick="selectTelegramProduct('MOBILE')">
+                                <span class="tg-product-title">Mobile</span>
+                                <span class="tg-product-desc">Laporan Mobile saja</span>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold text-muted" for="tgReportUnitSelect">Cakupan Unit</label>
+                        <select id="tgReportUnitSelect" class="form-select rounded-3">
+                            <option value="ALL">Semua Unit (All Unit)</option>
+                            <option value="CC SEMARANG">CC SEMARANG</option>
+                            <option value="CC BANDUNG">CC BANDUNG</option>
+                            <option value="ECARE SEMARANG">ECARE SEMARANG</option>
+                            <option value="ECARE BANDUNG">ECARE BANDUNG</option>
+                        </select>
+                    </div>
+                    <div class="form-text small text-muted mb-0">
+                        <i class="fa-solid fa-circle-info me-1" aria-hidden="true"></i>
+                        Mengambil data terbaru dan mengirim langsung ke grup <strong>REPORT DASHBOARD MATA</strong> (<code>@agentmata_bot</code>).
+                    </div>
+                </div>
+                <div class="modal-footer mata-modal-footer py-2.5 px-4 rounded-bottom-4">
+                    <button type="button" class="btn btn-light border px-4 fw-bold rounded-pill"
+                        data-bs-dismiss="modal">Tutup</button>
+                    <button type="button" class="btn fw-bold text-white px-4 rounded-pill shadow-sm"
+                        style="background: var(--btn-primary-gradient);" id="btnConfirmSendTelegram" onclick="submitTelegramReportSend()">
+                        <i class="fa-solid fa-paper-plane me-2" aria-hidden="true"></i>Kirim ke Telegram
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     
     <div class="modal fade" id="agentDetailModal" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-fullscreen modal-dialog-centered">
@@ -5449,6 +5529,14 @@
             if (navActivityLog) {
                 navActivityLog.style.display = isAdmin ? '' : 'none';
             }
+            const btnTopSendTelegram = document.getElementById('btnTopSendTelegram');
+            if (btnTopSendTelegram) {
+                btnTopSendTelegram.style.display = isAdmin ? 'inline-flex' : 'none';
+            }
+            const navSendTelegram = document.getElementById('navSendTelegram');
+            if (navSendTelegram) {
+                navSendTelegram.style.display = isAdmin ? '' : 'none';
+            }
 
             const userBadge = document.getElementById('topHeaderUserBadge');
             if (userBadge) {
@@ -5473,6 +5561,108 @@
             if (typeof startIdleTimer === 'function') {
                 startIdleTimer();
             }
+        }
+
+        let selectedTelegramProduct = 'BOTH';
+        let isSendingTelegramReport = false;
+
+        function setTelegramSendAlert(type, htmlContent) {
+            const box = document.getElementById('tgSendStatusAlert');
+            if (!box) return;
+            box.classList.remove('d-none', 'is-info', 'is-success', 'is-error');
+            if (!type) {
+                box.classList.add('d-none');
+                box.innerHTML = '';
+                return;
+            }
+            box.classList.add('is-' + type);
+            box.innerHTML = htmlContent;
+        }
+
+        function selectTelegramProduct(product) {
+            const norm = String(product || 'BOTH').toUpperCase();
+            selectedTelegramProduct = (norm === 'FIXED' || norm === 'MOBILE') ? norm : 'BOTH';
+            document.querySelectorAll('#telegramSendModal .tg-product-option').forEach(btn => {
+                const isAct = (btn.getAttribute('data-product') || '').toUpperCase() === selectedTelegramProduct;
+                btn.classList.toggle('is-active', isAct);
+                btn.setAttribute('aria-pressed', isAct ? 'true' : 'false');
+            });
+        }
+
+        function openTelegramReportModal() {
+            if (currentUserRole !== 'superadmin') return;
+            const sidebar = document.querySelector('.sidebar');
+            const overlay = document.getElementById('sidebarOverlay');
+            if (sidebar && sidebar.classList.contains('show')) {
+                sidebar.classList.remove('show');
+                if (overlay) overlay.classList.remove('show');
+            }
+            setTelegramSendAlert(null, '');
+            selectTelegramProduct('BOTH');
+            const unitSel = document.getElementById('tgReportUnitSelect');
+            if (unitSel) unitSel.value = 'ALL';
+            const btn = document.getElementById('btnConfirmSendTelegram');
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="fa-solid fa-paper-plane me-2" aria-hidden="true"></i>Kirim ke Telegram';
+            }
+            const modalEl = document.getElementById('telegramSendModal');
+            if (modalEl && typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+                bootstrap.Modal.getOrCreateInstance(modalEl).show();
+            }
+        }
+
+        function submitTelegramReportSend() {
+            if (currentUserRole !== 'superadmin' || isSendingTelegramReport) return;
+            const unitSel = document.getElementById('tgReportUnitSelect');
+            const unit = unitSel ? unitSel.value : 'ALL';
+            const product = selectedTelegramProduct || 'BOTH';
+            const btn = document.getElementById('btnConfirmSendTelegram');
+
+            isSendingTelegramReport = true;
+            if (btn) {
+                btn.disabled = true;
+                btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Mengirim...';
+            }
+            setTelegramSendAlert('info', '<i class="fa-solid fa-spinner fa-spin me-2" aria-hidden="true"></i>Mengambil data terbaru &amp; mengirim laporan ke Telegram...');
+
+            const resetBtn = () => {
+                isSendingTelegramReport = false;
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerHTML = '<i class="fa-solid fa-paper-plane me-2" aria-hidden="true"></i>Kirim ke Telegram';
+                }
+            };
+
+            const escapeTgText = (str) => String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+            google.script.run
+                .withSuccessHandler(function (res) {
+                    resetBtn();
+                    if (res && res.success) {
+                        const sentList = Array.isArray(res.sent) ? res.sent : [];
+                        if (sentList.length > 0) {
+                            const itemsHtml = sentList.map(item => {
+                                const pLabel = item.product === 'MOBILE' ? 'MOBILE' : 'FIXED';
+                                const uLabel = item.unit === 'ALL' ? 'ALL UNIT' : item.unit;
+                                const idPart = item.message_id ? ` <span class="opacity-75">(ID: ${escapeTgText(item.message_id)})</span>` : '';
+                                return `<div><strong>[${escapeTgText(pLabel)}]</strong> ${escapeTgText(uLabel)}${idPart}</div>`;
+                            }).join('');
+                            setTelegramSendAlert('success', `<div class="fw-semibold mb-1"><i class="fa-solid fa-circle-check me-2" aria-hidden="true"></i>Laporan berhasil dikirim ke Telegram!</div>${itemsHtml}`);
+                        } else {
+                            setTelegramSendAlert('success', '<i class="fa-solid fa-circle-check me-2" aria-hidden="true"></i>Laporan berhasil dikirim ke Telegram!');
+                        }
+                    } else {
+                        const errMsg = (res && res.error) ? escapeTgText(res.error) : 'Gagal mengirim laporan ke Telegram.';
+                        setTelegramSendAlert('error', `<i class="fa-solid fa-triangle-exclamation me-2" aria-hidden="true"></i>${errMsg}`);
+                    }
+                })
+                .withFailureHandler(function (err) {
+                    resetBtn();
+                    const errMsg = (err && err.message) ? escapeTgText(err.message) : 'Koneksi ke server gagal.';
+                    setTelegramSendAlert('error', `<i class="fa-solid fa-triangle-exclamation me-2" aria-hidden="true"></i>${errMsg}`);
+                })
+                .sendTelegramReport(unit, product, true);
         }
 
 
@@ -5825,6 +6015,10 @@
             if (sidebarAdminGroup) sidebarAdminGroup.style.display = 'none';
             const navActivityLog = document.getElementById('navActivityLog');
             if (navActivityLog) navActivityLog.style.display = 'none';
+            const btnTopSendTelegram = document.getElementById('btnTopSendTelegram');
+            if (btnTopSendTelegram) btnTopSendTelegram.style.display = 'none';
+            const navSendTelegram = document.getElementById('navSendTelegram');
+            if (navSendTelegram) navSendTelegram.style.display = 'none';
             const pendingBadge = document.getElementById('pendingBadge');
             if (pendingBadge) pendingBadge.style.display = 'none';
             const userBadge = document.getElementById('topHeaderUserBadge');

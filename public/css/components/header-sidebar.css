@@ -121,6 +121,38 @@
   color: var(--maroon) !important;
 }
 
+.mata-telegram-trigger-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 13px !important;
+  border-radius: var(--radius-pill) !important;
+  border: 1px solid rgba(139, 26, 58, 0.28) !important;
+  background: var(--surface) !important;
+  color: var(--maroon) !important;
+  font-size: 0.78rem !important;
+  font-weight: 600 !important;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: all var(--dur-hover) var(--ease-ui);
+}
+
+.mata-telegram-trigger-btn:hover {
+  background: var(--btn-primary-gradient) !important;
+  color: var(--on-solid) !important;
+  border-color: transparent !important;
+  box-shadow: 0 3px 10px rgba(139, 26, 58, 0.24);
+}
+
+@media (max-width: 1120px) {
+  .mata-telegram-trigger-btn span {
+    display: none;
+  }
+  .mata-telegram-trigger-btn {
+    padding: 6px 10px !important;
+  }
+}
+
 .top-header-user-badge {
   background: var(--surface) !important;
   border: 1px solid var(--line) !important;

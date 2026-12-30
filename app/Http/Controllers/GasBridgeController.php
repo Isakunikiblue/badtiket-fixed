@@ -156,7 +156,12 @@ class GasBridgeController extends Controller
                 case 'sendTelegramReport':
                     if ($methodDenied = $this->requirePostMethod($request)) return $methodDenied;
                     if ($denied = $this->requireSuperadmin()) return $denied;
-                    return response()->json($this->sendTelegramMtdReport((string) ($params['unit'] ?? 'ALL'), (string) ($params['product'] ?? 'FIXED')));
+                    $unit = (string) ($params['unit'] ?? ($params['args_array'][0] ?? 'ALL'));
+                    $product = (string) ($params['product'] ?? ($params['args_array'][1] ?? 'BOTH'));
+                    $forceRefresh = array_key_exists('forceRefresh', $params)
+                        ? filter_var($params['forceRefresh'], FILTER_VALIDATE_BOOLEAN)
+                        : true;
+                    return response()->json($this->sendTelegramMtdReport($unit, $product, $forceRefresh));
 
                 case 'setupTelegramWebhook':
                     if ($methodDenied = $this->requirePostMethod($request)) return $methodDenied;
@@ -1669,12 +1674,53 @@ class GasBridgeController extends Controller
     }
 
     /**
-     * Bangun dan kirim laporan Period Comparison MTD ke Telegram (dengan tombol filter produk & unit)
+     * Bangun dan kirim laporan Period Comparison MTD ke Telegram (FIXED, MOBILE, atau BOTH)
      */
-    protected function sendTelegramMtdReport(string $unitFilter = 'ALL', string $productFilter = 'FIXED'): array
+    protected function sendTelegramMtdReport(string $unitFilter = 'ALL', string $productFilter = 'BOTH', bool $forceRefresh = true): array
     {
-        $built = $this->buildTelegramReportPayload($unitFilter, false, $productFilter);
-        return $this->sendTelegramRaw($built['text'], null);
+        $canonicalUnits = ['CC SEMARANG', 'CC BANDUNG', 'ECARE SEMARANG', 'ECARE BANDUNG'];
+        $normUnit = strtoupper(trim($unitFilter ?: 'ALL'));
+        $activeUnit = in_array($normUnit, $canonicalUnits, true) ? $normUnit : 'ALL';
+
+        $normProd = strtoupper(trim($productFilter ?: 'BOTH'));
+        if ($normProd === 'BOTH' || $normProd === 'ALL') {
+            $targets = ['FIXED', 'MOBILE'];
+        } elseif ($normProd === 'MOBILE') {
+            $targets = ['MOBILE'];
+        } else {
+            $targets = ['FIXED'];
+        }
+
+        $sent = [];
+        $errors = [];
+        $allOk = true;
+
+        foreach ($targets as $idx => $prod) {
+            if ($idx > 0) {
+                usleep(300000);
+            }
+            $built = $this->buildTelegramReportPayload($activeUnit, $idx === 0 ? $forceRefresh : false, $prod);
+            $res = $this->sendTelegramRaw($built['text'], null);
+            $ok = !empty($res['success']);
+            if (!$ok) {
+                $allOk = false;
+                $errors[] = "{$prod}: " . ($res['error'] ?? 'Gagal mengirim');
+            }
+            $sent[] = [
+                'product' => $prod,
+                'unit' => $activeUnit,
+                'success' => $ok,
+                'message_id' => $res['message_id'] ?? null,
+                'error' => $ok ? null : ($res['error'] ?? 'Gagal mengirim'),
+            ];
+        }
+
+        return [
+            'success' => $allOk,
+            'sent' => $sent,
+            'message_id' => $sent[0]['message_id'] ?? null,
+            'error' => $allOk ? null : implode(' | ', $errors),
+        ];
     }
 
     /**
