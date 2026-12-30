@@ -1212,8 +1212,10 @@ function generateTelegramMtdReport(unitFilter, productFilter) {
   const mobileRecs = sheetMobile ? extractSheetRecords_(sheetMobile, tz, sortAlphaNum).rawRecords : [];
 
   const views = getAllTelegramUnitViews_(fixedRecs, mobileRecs);
-  const hasExplicitUnit = unitFilter !== undefined && unitFilter !== null && String(unitFilter).trim() !== '';
-  const hasExplicitProd = productFilter !== undefined && productFilter !== null && String(productFilter).trim() !== '';
+  // Google Apps Script time-driven trigger selalu mengirim objek Event `e` sebagai argumen pertama.
+  // Hanya perlakukan sebagai filter spesifik jika argumen bertipe string yang tidak kosong.
+  const hasExplicitUnit = typeof unitFilter === 'string' && unitFilter.trim() !== '';
+  const hasExplicitProd = typeof productFilter === 'string' && productFilter.trim() !== '';
 
   let sendRes = { success: true, sent: [] };
   if (hasExplicitUnit || hasExplicitProd) {
