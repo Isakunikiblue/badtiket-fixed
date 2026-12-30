@@ -785,10 +785,11 @@
                         stacked: isStacked,
                         ticks: {
                             color: tk.muted,
-                            font: { family: tk.font, size: isAllMonths ? 9.5 : 10.5 },
-                            maxRotation: isAllMonths ? 40 : 0,
-                            autoSkip: true,
-                            maxTicksLimit: 25
+                            font: { family: tk.font, size: timelineSlots.length > 40 ? 9.5 : (timelineSlots.length > 22 ? 9.5 : 10.5) },
+                            maxRotation: timelineSlots.length > 40 ? 40 : 0,
+                            minRotation: 0,
+                            autoSkip: timelineSlots.length > 40,
+                            maxTicksLimit: timelineSlots.length > 40 ? 25 : 40
                         },
                         grid: { display: false },
                         border: { display: false }

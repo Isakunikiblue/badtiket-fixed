@@ -7018,10 +7018,11 @@
                         x: {
                             ticks: {
                                 color: tk.muted,
-                                font: { family: tk.font, size: isAllMonths ? 9 : 10 },
-                                maxRotation: isAllMonths ? 40 : 0,
-                                autoSkip: true,
-                                maxTicksLimit: 12
+                                font: { family: tk.font, size: timelineSlots.length > 40 ? 9 : 9.5 },
+                                maxRotation: timelineSlots.length > 40 ? 40 : 0,
+                                minRotation: 0,
+                                autoSkip: timelineSlots.length > 40,
+                                maxTicksLimit: timelineSlots.length > 40 ? 12 : 40
                             },
                             grid: { display: false },
                             border: { display: false }
