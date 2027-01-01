@@ -5116,7 +5116,7 @@
                                 </label>
                             </div>
                             <div class="form-text small text-muted mt-1" id="userFormTelegramHelp">
-                                Pengguna ini dapat mengirim laporan Fixed &amp; Mobile ke Telegram dari dashboard.
+                                Pengguna ini dapat melihat preview, menyalin, dan mengirim laporan Fixed &amp; Mobile ke Telegram dari dashboard.
                             </div>
                         </div>
                     </div>
@@ -5667,7 +5667,7 @@
             }
             const previewBtn = document.getElementById('btnPreviewTelegramReport');
             if (previewBtn) {
-                previewBtn.style.display = (currentUserRole === 'superadmin') ? 'inline-flex' : 'none';
+                previewBtn.style.display = canCurrentUserSendTelegram() ? 'inline-flex' : 'none';
                 previewBtn.disabled = false;
                 previewBtn.innerHTML = '<i class="fa-solid fa-eye me-1" aria-hidden="true"></i>Lihat Preview';
             }
@@ -5735,7 +5735,7 @@
         }
 
         function loadTelegramReportPreview() {
-            if (currentUserRole !== 'superadmin' || isLoadingTelegramPreview || isSendingTelegramReport) return;
+            if (!canCurrentUserSendTelegram() || isLoadingTelegramPreview || isSendingTelegramReport) return;
             const unitSel = document.getElementById('tgReportUnitSelect');
             const unit = unitSel ? unitSel.value : 'ALL';
             const product = selectedTelegramProduct || 'BOTH';
@@ -8628,11 +8628,11 @@
                 if (!tgCheck.disabled) userFormPrevTelegramState = tgCheck.checked;
                 tgCheck.checked = true;
                 tgCheck.disabled = true;
-                if (tgHelp) tgHelp.textContent = 'Superadmin selalu memiliki akses kirim laporan Telegram.';
+                if (tgHelp) tgHelp.textContent = 'Superadmin selalu memiliki akses preview dan kirim laporan Telegram.';
             } else {
                 tgCheck.disabled = false;
                 tgCheck.checked = Boolean(userFormPrevTelegramState);
-                if (tgHelp) tgHelp.textContent = 'Pengguna ini dapat mengirim laporan Fixed & Mobile ke Telegram dari dashboard.';
+                if (tgHelp) tgHelp.textContent = 'Pengguna ini dapat melihat preview, menyalin, dan mengirim laporan Fixed & Mobile ke Telegram dari dashboard.';
             }
         }
 

@@ -179,7 +179,7 @@ class GasBridgeController extends Controller
 
                 case 'previewTelegramReport':
                     if ($methodDenied = $this->requirePostMethod($request)) return $methodDenied;
-                    if ($denied = $this->requireSuperadmin()) return $denied;
+                    if ($denied = $this->requireTelegramSender()) return $denied;
                     $unit = (string) ($params['unit'] ?? ($params['args_array'][0] ?? 'ALL'));
                     $product = (string) ($params['product'] ?? ($params['args_array'][1] ?? 'BOTH'));
                     $forceRefresh = array_key_exists('forceRefresh', $params)

@@ -1385,8 +1385,8 @@ function previewTelegramMtdReport(requesterUsername, unitFilter, productFilter) 
     const users = getUsersRaw_();
     const reqLc = String(requesterUsername || '').trim().toLowerCase();
     const requester = users.find(u => u.username.toLowerCase() === reqLc && u.status === 'aktif');
-    if (!requester || requester.role !== 'superadmin') {
-      return { success: false, error: 'Akses ditolak. Hanya superadmin yang dapat melihat preview laporan Telegram.' };
+    if (!requester || (requester.role !== 'superadmin' && !requester.canSendTelegram)) {
+      return { success: false, error: 'Akses ditolak. Anda belum memiliki izin preview/kirim laporan Telegram.' };
     }
 
     const ss = SpreadsheetApp.getActiveSpreadsheet();
