@@ -1488,9 +1488,9 @@ class GasBridgeController extends Controller
     }
 
     /**
-     * Ambil seluruh 5 variasi unit dari /tmp cache jika masih segar
+     * Ambil seluruh 10 variasi unit dari /tmp cache jika masih segar (atau snapshot terakhir saat $allowExpired=true)
      */
-    protected function readCachedTelegramViews(): ?array
+    protected function readCachedTelegramViews(bool $allowExpired = false): ?array
     {
         $path = $this->telegramViewsCachePath();
         if (!is_file($path)) {
@@ -1501,7 +1501,10 @@ class GasBridgeController extends Controller
             return null;
         }
         $decoded = json_decode($raw, true);
-        if (!is_array($decoded) || ($decoded['expires_at'] ?? 0) <= time() || empty($decoded['views']) || !is_array($decoded['views'])) {
+        if (!is_array($decoded) || empty($decoded['views']) || !is_array($decoded['views'])) {
+            return null;
+        }
+        if (!$allowExpired && ($decoded['expires_at'] ?? 0) <= time()) {
             return null;
         }
         return $decoded['views'];
@@ -1839,33 +1842,61 @@ class GasBridgeController extends Controller
                     'reply_markup' => $cachedViews[$viewKey]['reply_markup'],
                 ];
             }
+        }
 
-            // Pada cold container Vercel: coba endpoint ringan Apps Script (?action=getTelegramViews, ~10 KB dari CacheService)
-            $webAppUrl = (string) config('services.google_sheets.webapp_url');
-            if ($webAppUrl !== '') {
-                try {
-                    $liteRes = Http::connectTimeout(3)->timeout(4)->withOptions(['allow_redirects' => true])->get($webAppUrl, ['action' => 'getTelegramViews']);
-                    if ($liteRes->successful()) {
-                        $liteJson = $liteRes->json();
-                        $liteViews = $liteJson['views'] ?? null;
-                        if (is_array($liteViews) && isset($liteViews[$viewKey]['text'])) {
-                            $this->writeCachedTelegramViews($liteViews, 900);
-                            return [
-                                'success' => true,
-                                'text' => $liteViews[$viewKey]['text'],
-                                'reply_markup' => $liteViews[$viewKey]['reply_markup'],
-                            ];
-                        }
-                    }
-                } catch (\Throwable $e) {
-                    Log::info('Lightweight getTelegramViews fallback to getDashboardData: ' . $e->getMessage());
+        // Prioritaskan endpoint ringan Apps Script (?action=getTelegramViews, ~7 KB) agar seluruh 10 variasi
+        // (ALL UNIT & tiap unit) selalu memakai satu snapshot cutoff live yang identik & cepat
+        $webAppUrl = (string) config('services.google_sheets.webapp_url');
+        if ($webAppUrl !== '') {
+            try {
+                $query = ['action' => 'getTelegramViews'];
+                if ($forceRefresh) {
+                    $query['refresh'] = '1';
                 }
+                $liteRes = Http::connectTimeout(4)
+                    ->timeout($forceRefresh ? 12 : 6)
+                    ->withOptions(['allow_redirects' => true])
+                    ->get($webAppUrl, $query);
+                if ($liteRes->successful()) {
+                    $liteJson = $liteRes->json();
+                    $liteViews = $liteJson['views'] ?? null;
+                    if (
+                        is_array($liteViews)
+                        && isset($liteViews['FIXED:ALL']['text'], $liteViews['MOBILE:ALL']['text'], $liteViews[$viewKey]['text'])
+                    ) {
+                        $this->writeCachedTelegramViews($liteViews, 300);
+                        return [
+                            'success' => true,
+                            'text' => $liteViews[$viewKey]['text'],
+                            'reply_markup' => $liteViews[$viewKey]['reply_markup'] ?? null,
+                        ];
+                    }
+                }
+            } catch (\Throwable $e) {
+                Log::info('Lightweight getTelegramViews fallback to getDashboardData: ' . $e->getMessage());
             }
         }
 
         $data = $this->sheetService->getDashboardData($forceRefresh);
+        $isMock = ($data['source_type'] ?? '') === 'mock_offline_dataset';
+        $hasData = !empty($data['fixed']['rawRecords']) || !empty($data['mobile']['rawRecords']);
+        if ($isMock || !$hasData) {
+            $staleViews = $this->readCachedTelegramViews(allowExpired: true);
+            if ($staleViews !== null && isset($staleViews[$viewKey]['text'])) {
+                return [
+                    'success' => true,
+                    'text' => $staleViews[$viewKey]['text'],
+                    'reply_markup' => $staleViews[$viewKey]['reply_markup'] ?? null,
+                ];
+            }
+            return [
+                'success' => false,
+                'error' => 'Gagal mengambil data live dari Google Spreadsheet. Silakan coba lagi.',
+            ];
+        }
+
         $views = $this->computeAllTelegramUnitViews($data);
-        $this->writeCachedTelegramViews($views, 900);
+        $this->writeCachedTelegramViews($views, 300);
 
         return [
             'success' => true,
@@ -1901,6 +1932,19 @@ class GasBridgeController extends Controller
                 usleep(300000);
             }
             $built = $this->buildTelegramReportPayload($activeUnit, $idx === 0 ? $forceRefresh : false, $prod);
+            if (empty($built['success']) || empty($built['text'])) {
+                $err = $built['error'] ?? 'Gagal membangun payload laporan.';
+                $allOk = false;
+                $errors[] = "{$prod}: {$err}";
+                $sent[] = [
+                    'product' => $prod,
+                    'unit' => $activeUnit,
+                    'success' => false,
+                    'message_id' => null,
+                    'error' => $err,
+                ];
+                continue;
+            }
             $res = $this->sendTelegramRaw($built['text'], null);
             $ok = !empty($res['success']);
             if (!$ok) {
@@ -1959,6 +2003,12 @@ class GasBridgeController extends Controller
         $previews = [];
         foreach ($targets as $idx => $prod) {
             $built = $this->buildTelegramReportPayload($activeUnit, $idx === 0 ? $forceRefresh : false, $prod);
+            if (empty($built['success']) || empty($built['text'])) {
+                return [
+                    'success' => false,
+                    'error' => $built['error'] ?? 'Gagal memuat preview laporan Telegram.',
+                ];
+            }
             $previews[] = [
                 'product' => $prod,
                 'unit' => $activeUnit,

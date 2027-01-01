@@ -24,9 +24,10 @@ function doGet(e) {
       return jsonOut(getDashboardData());
     }
 
-    // Ambil 5 variasi ringkas Telegram (~5 KB dari CacheService) agar perpindahan tombol webhook cepat
+    // Ambil 10 variasi ringkas Telegram (~7 KB dari CacheService) agar perpindahan unit cepat & identik
     if (action === 'getTelegramViews') {
-      return jsonOut({ success: true, views: getAllTelegramUnitViews_() });
+      const forceRef = String(params.refresh || '').trim() === '1' || String(params.forceRefresh || '').toLowerCase() === 'true';
+      return jsonOut({ success: true, views: getAllTelegramUnitViews_(null, null, forceRef) });
     }
 
     // Ambil seluruh akun terdaftar dari sheet "Users" untuk sinkronisasi (tanpa kredensial plaintext)
@@ -1257,10 +1258,10 @@ function buildTelegramReportPayload_(fixedRecs, mobileRecs, unitFilter, productF
 /**
  * Bangun dan cache seluruh 10 variasi Telegram (5 Fixed + 5 Mobile) di CacheService Apps Script
  */
-function getAllTelegramUnitViews_(preloadedFixed, preloadedMobile) {
+function getAllTelegramUnitViews_(preloadedFixed, preloadedMobile, forceRefresh) {
   let cache = null;
   try {
-    if (!preloadedFixed && typeof CacheService !== 'undefined') {
+    if (!preloadedFixed && !forceRefresh && typeof CacheService !== 'undefined') {
       cache = CacheService.getScriptCache();
       const cachedRaw = cache.get('mata_tg_views_v6');
       if (cachedRaw) {

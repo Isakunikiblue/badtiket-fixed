@@ -5162,7 +5162,7 @@
                     </div>
                     <div class="mb-3">
                         <label class="form-label small fw-bold text-muted" for="tgReportUnitSelect">Cakupan Unit</label>
-                        <select id="tgReportUnitSelect" class="form-select rounded-3" onchange="clearTelegramPreviewPanel()">
+                        <select id="tgReportUnitSelect" class="form-select rounded-3" onchange="onTelegramUnitChange()">
                             <option value="ALL">Semua Unit (All Unit)</option>
                             <option value="CC SEMARANG">CC SEMARANG</option>
                             <option value="CC BANDUNG">CC BANDUNG</option>
@@ -5612,6 +5612,7 @@
         let isSendingTelegramReport = false;
         let isLoadingTelegramPreview = false;
         let latestTelegramPreviews = [];
+        let tgPreviewReqSeq = 0;
 
         function setTelegramSendAlert(type, htmlContent) {
             const box = document.getElementById('tgSendStatusAlert');
@@ -5636,6 +5637,19 @@
             if (copyAllBtn) copyAllBtn.classList.add('d-none');
         }
 
+        function isTelegramPreviewVisible() {
+            const box = document.getElementById('tgPreviewContainer');
+            return Boolean(box && !box.classList.contains('d-none'));
+        }
+
+        function onTelegramUnitChange() {
+            if (isTelegramPreviewVisible() && canCurrentUserSendTelegram()) {
+                loadTelegramReportPreview(false);
+            } else {
+                clearTelegramPreviewPanel();
+            }
+        }
+
         function selectTelegramProduct(product) {
             const norm = String(product || 'BOTH').toUpperCase();
             selectedTelegramProduct = (norm === 'FIXED' || norm === 'MOBILE') ? norm : 'BOTH';
@@ -5644,7 +5658,11 @@
                 btn.classList.toggle('is-active', isAct);
                 btn.setAttribute('aria-pressed', isAct ? 'true' : 'false');
             });
-            clearTelegramPreviewPanel();
+            if (isTelegramPreviewVisible() && canCurrentUserSendTelegram()) {
+                loadTelegramReportPreview(false);
+            } else {
+                clearTelegramPreviewPanel();
+            }
         }
 
         function openTelegramReportModal() {
@@ -5734,8 +5752,10 @@
             });
         }
 
-        function loadTelegramReportPreview() {
-            if (!canCurrentUserSendTelegram() || isLoadingTelegramPreview || isSendingTelegramReport) return;
+        function loadTelegramReportPreview(forceRefreshArg) {
+            if (!canCurrentUserSendTelegram() || isSendingTelegramReport) return;
+            const forceRefresh = forceRefreshArg !== false;
+            const reqId = ++tgPreviewReqSeq;
             const unitSel = document.getElementById('tgReportUnitSelect');
             const unit = unitSel ? unitSel.value : 'ALL';
             const product = selectedTelegramProduct || 'BOTH';
@@ -5749,6 +5769,7 @@
             setTelegramSendAlert('info', '<i class="fa-solid fa-spinner fa-spin me-2" aria-hidden="true"></i>Memuat preview laporan terbaru (tidak dikirim ke Telegram)...');
 
             const resetPreviewBtn = () => {
+                if (reqId !== tgPreviewReqSeq) return;
                 isLoadingTelegramPreview = false;
                 if (previewBtn) {
                     previewBtn.disabled = false;
@@ -5760,6 +5781,7 @@
 
             google.script.run
                 .withSuccessHandler(function (res) {
+                    if (reqId !== tgPreviewReqSeq) return;
                     resetPreviewBtn();
                     if (res && res.success && Array.isArray(res.previews) && res.previews.length > 0) {
                         latestTelegramPreviews = res.previews;
@@ -5792,12 +5814,13 @@
                     }
                 })
                 .withFailureHandler(function (err) {
+                    if (reqId !== tgPreviewReqSeq) return;
                     resetPreviewBtn();
                     clearTelegramPreviewPanel();
                     const errMsg = (err && err.message) ? escapeTgText(err.message) : 'Koneksi ke server gagal.';
                     setTelegramSendAlert('error', `<i class="fa-solid fa-triangle-exclamation me-2" aria-hidden="true"></i>${errMsg}`);
                 })
-                .previewTelegramReport(unit, product, true);
+                .previewTelegramReport(unit, product, forceRefresh);
         }
 
         function submitTelegramReportSend() {

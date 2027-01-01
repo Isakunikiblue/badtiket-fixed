@@ -28,11 +28,23 @@ class GoogleSheetService
         $tmpCacheFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'mata_dashboard_dataset_v1.json';
         $useTmpFallback = config('cache.default') === 'array';
 
+        $previousValidPayload = null;
+        if ($useTmpFallback && is_file($tmpCacheFile)) {
+            $prevRaw = @file_get_contents($tmpCacheFile);
+            if ($prevRaw !== false) {
+                $prevDecoded = json_decode($prevRaw, true);
+                if (
+                    is_array($prevDecoded)
+                    && isset($prevDecoded['payload'])
+                    && ($prevDecoded['payload']['source_type'] ?? '') !== 'mock_offline_dataset'
+                ) {
+                    $previousValidPayload = $prevDecoded['payload'];
+                }
+            }
+        }
+
         if ($forceRefresh) {
             Cache::forget($cacheKey);
-            if (is_file($tmpCacheFile)) {
-                @unlink($tmpCacheFile);
-            }
         }
 
         if ($useTmpFallback && !$forceRefresh && is_file($tmpCacheFile)) {
@@ -49,7 +61,13 @@ class GoogleSheetService
             return $this->fetchFromSource();
         });
 
-        if ($useTmpFallback && !empty($data) && (!empty($data['fixed']['rawRecords']) || !empty($data['mobile']['rawRecords']))) {
+        $isMock = ($data['source_type'] ?? '') === 'mock_offline_dataset';
+        if ($isMock && $previousValidPayload !== null) {
+            Log::warning('Fetch sumber live gagal/timeout; menggunakan snapshot data live sebelumnya agar tidak menampilkan data mockup.');
+            return $previousValidPayload;
+        }
+
+        if ($useTmpFallback && !$isMock && !empty($data) && (!empty($data['fixed']['rawRecords']) || !empty($data['mobile']['rawRecords']))) {
             @file_put_contents(
                 $tmpCacheFile,
                 json_encode(['expires_at' => time() + $this->cacheTtl, 'payload' => $data]),
