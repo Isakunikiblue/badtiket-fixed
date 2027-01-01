@@ -667,3 +667,57 @@
 #telegramSendModal .mata-modal-footer {
   background: var(--surface-soft);
 }
+
+/* Per-user Telegram Send Permission Toggle (Kelola Akun) */
+.tg-access-toggle-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tg-access-switch {
+  cursor: pointer;
+  width: 2.35rem !important;
+  height: 1.25rem !important;
+}
+
+.tg-access-switch:checked {
+  background-color: var(--maroon, #8B1A3A) !important;
+  border-color: var(--maroon, #8B1A3A) !important;
+}
+
+.tg-access-switch:focus {
+  box-shadow: 0 0 0 0.2rem rgba(139, 26, 58, 0.2) !important;
+  border-color: var(--maroon, #8B1A3A) !important;
+}
+
+.tg-access-switch:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.tg-access-status {
+  font-size: 0.72rem;
+  font-weight: 600;
+  min-width: 52px;
+  text-align: left;
+}
+
+.tg-access-status.is-on {
+  color: var(--ok, #0D9488);
+}
+
+.tg-access-status.is-off {
+  color: var(--muted);
+}
+
+.tg-access-auto-badge {
+  font-size: 0.68rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: rgba(139, 26, 58, 0.1);
+  color: var(--maroon);
+  border: 1px solid rgba(139, 26, 58, 0.22);
+  white-space: nowrap;
+}

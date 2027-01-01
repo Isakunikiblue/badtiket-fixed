@@ -80,7 +80,8 @@ class GasBridgeController extends Controller
                     $uPass = $params['password'] ?? ($params['args_array'][2] ?? '');
                     $uRole = $params['role'] ?? ($params['args_array'][3] ?? 'user');
                     $uNama = $params['nama'] ?? ($params['args_array'][4] ?? '');
-                    return response()->json($this->addUser($uName, $uPass, $uRole, $uNama));
+                    $uCanTg = filter_var($params['canSendTelegram'] ?? ($params['args_array'][5] ?? false), FILTER_VALIDATE_BOOLEAN);
+                    return response()->json($this->addUser($uName, $uPass, $uRole, $uNama, $uCanTg));
 
                 case 'updateUser':
                     if ($methodDenied = $this->requirePostMethod($request)) return $methodDenied;
@@ -89,7 +90,20 @@ class GasBridgeController extends Controller
                     $uPass = $params['password'] ?? ($params['args_array'][2] ?? '');
                     $uRole = $params['role'] ?? ($params['args_array'][3] ?? 'user');
                     $uNama = $params['nama'] ?? ($params['args_array'][4] ?? '');
-                    return response()->json($this->updateUser($uName, $uPass, $uRole, $uNama));
+                    $uCanTg = null;
+                    if (array_key_exists('canSendTelegram', $params) && $params['canSendTelegram'] !== null && $params['canSendTelegram'] !== '') {
+                        $uCanTg = filter_var($params['canSendTelegram'], FILTER_VALIDATE_BOOLEAN);
+                    } elseif (isset($params['args_array']) && array_key_exists(5, $params['args_array']) && $params['args_array'][5] !== null && $params['args_array'][5] !== '') {
+                        $uCanTg = filter_var($params['args_array'][5], FILTER_VALIDATE_BOOLEAN);
+                    }
+                    return response()->json($this->updateUser($uName, $uPass, $uRole, $uNama, $uCanTg));
+
+                case 'setUserTelegramAccess':
+                    if ($methodDenied = $this->requirePostMethod($request)) return $methodDenied;
+                    if ($denied = $this->requireSuperadmin()) return $denied;
+                    $uName = $params['username'] ?? ($params['args_array'][1] ?? '');
+                    $allowed = filter_var($params['canSendTelegram'] ?? ($params['allowed'] ?? ($params['args_array'][2] ?? false)), FILTER_VALIDATE_BOOLEAN);
+                    return response()->json($this->setUserTelegramAccess((string) $uName, $allowed));
 
                 case 'deleteUser':
                     if ($methodDenied = $this->requirePostMethod($request)) return $methodDenied;
@@ -155,7 +169,7 @@ class GasBridgeController extends Controller
                 // ==================== NOTIFIKASI TELEGRAM ====================
                 case 'sendTelegramReport':
                     if ($methodDenied = $this->requirePostMethod($request)) return $methodDenied;
-                    if ($denied = $this->requireSuperadmin()) return $denied;
+                    if ($denied = $this->requireTelegramSender()) return $denied;
                     $unit = (string) ($params['unit'] ?? ($params['args_array'][0] ?? 'ALL'));
                     $product = (string) ($params['product'] ?? ($params['args_array'][1] ?? 'BOTH'));
                     $forceRefresh = array_key_exists('forceRefresh', $params)
@@ -246,6 +260,55 @@ class GasBridgeController extends Controller
                 'error' => 'Akses ditolak: Operasi ini membutuhkan hak akses Superadmin yang sah.',
             ], 403);
         }
+        return null;
+    }
+
+    /**
+     * Otorisasi pengiriman laporan Telegram: Superadmin atau user yang diberi izin oleh Superadmin
+     */
+    protected function requireTelegramSender(): ?JsonResponse
+    {
+        $sessionUser = session('mata_user');
+        if (!$sessionUser) {
+            return response()->json([
+                'success' => false,
+                'error' => 'Akses ditolak: Silakan login terlebih dahulu untuk melanjutkan.',
+            ], 401);
+        }
+
+        if (($sessionUser['role'] ?? '') === 'superadmin') {
+            return null;
+        }
+
+        $username = strtolower(trim((string) ($sessionUser['username'] ?? '')));
+        $allowed = !empty($sessionUser['canSendTelegram']);
+        $foundFresh = false;
+        try {
+            $users = $this->loadUsers(forceGoogleSync: true);
+            foreach ($users as $u) {
+                if (strtolower(trim((string) ($u['username'] ?? ''))) === $username) {
+                    $allowed = (($u['role'] ?? 'user') === 'superadmin') || !empty($u['canSendTelegram']);
+                    $foundFresh = true;
+                    break;
+                }
+            }
+        } catch (\Throwable $e) {
+            Log::info('requireTelegramSender fresh check fallback: ' . $e->getMessage());
+        }
+
+        if ($foundFresh && (bool) ($sessionUser['canSendTelegram'] ?? false) !== $allowed) {
+            $sessionUser['canSendTelegram'] = $allowed;
+            session(['mata_user' => $sessionUser]);
+            session()->save();
+        }
+
+        if (!$allowed) {
+            return response()->json([
+                'success' => false,
+                'error' => 'Akses ditolak: Anda belum memiliki izin untuk mengirim laporan Telegram.',
+            ], 403);
+        }
+
         return null;
     }
 
@@ -405,12 +468,14 @@ class GasBridgeController extends Controller
                     $raw = $json['users'] ?? (is_array($json) && isset($json[0]['username']) ? $json : []);
                     foreach ($raw as $u) {
                         if (!empty($u['username'])) {
+                            $role = strtolower($u['role'] ?? 'user') === 'superadmin' ? 'superadmin' : 'user';
                             $googleUsers[] = [
                                 'username' => trim($u['username']),
-                                'role' => strtolower($u['role'] ?? 'user') === 'superadmin' ? 'superadmin' : 'user',
+                                'role' => $role,
                                 'status' => strtolower($u['status'] ?? 'aktif') === 'pending' ? 'pending' : 'aktif',
                                 'nama' => $u['nama'] ?? $u['username'],
                                 'isHashed' => (bool) ($u['isHashed'] ?? true),
+                                'canSendTelegram' => $role === 'superadmin' || filter_var($u['canSendTelegram'] ?? false, FILTER_VALIDATE_BOOLEAN),
                             ];
                         }
                     }
@@ -456,6 +521,7 @@ class GasBridgeController extends Controller
                         'status' => $gu['status'],
                         'nama' => $gu['nama'],
                         'isHashed' => $gu['isHashed'],
+                        'canSendTelegram' => $gu['role'] === 'superadmin' || !empty($gu['canSendTelegram']),
                         'password' => $existing['password'] ?? '',
                     ]);
                 }
@@ -494,6 +560,7 @@ class GasBridgeController extends Controller
                 'role' => 'superadmin',
                 'status' => 'aktif',
                 'nama' => 'Superadmin',
+                'canSendTelegram' => true,
             ],
             [
                 'username' => 'badtiket',
@@ -501,6 +568,7 @@ class GasBridgeController extends Controller
                 'role' => 'user',
                 'status' => 'aktif',
                 'nama' => 'Viewer',
+                'canSendTelegram' => false,
             ],
         ];
 
@@ -563,10 +631,12 @@ class GasBridgeController extends Controller
             $ovHash = $ov['password'] ?? '';
             if ($ovHash !== '' && hash_equals($ovHash, $this->hashPassword($p))) {
                 RateLimiter::clear($throttleKey);
+                $ovRole = strtolower($ov['role'] ?? 'user') === 'superadmin' ? 'superadmin' : 'user';
                 $sessionData = [
                     'username' => $ov['username'],
-                    'role' => strtolower($ov['role'] ?? 'user') === 'superadmin' ? 'superadmin' : 'user',
+                    'role' => $ovRole,
                     'nama' => $ov['nama'] ?? $ov['username'],
+                    'canSendTelegram' => $ovRole === 'superadmin' || !empty($ov['canSendTelegram']),
                     'login_at' => now()->toIso8601String(),
                 ];
                 session(['mata_user' => $sessionData]);
@@ -576,6 +646,7 @@ class GasBridgeController extends Controller
                     'username' => $sessionData['username'],
                     'role' => $sessionData['role'],
                     'nama' => $sessionData['nama'],
+                    'canSendTelegram' => $sessionData['canSendTelegram'],
                 ];
             }
         }
@@ -599,10 +670,22 @@ class GasBridgeController extends Controller
                     if ($remoteJson && ($remoteJson['success'] ?? false)) {
                         RateLimiter::clear($throttleKey);
 
+                        $remoteRole = strtolower($remoteJson['role'] ?? 'user') === 'superadmin' ? 'superadmin' : 'user';
+                        $remoteCanTg = $remoteRole === 'superadmin';
+                        if (!$remoteCanTg) {
+                            if (array_key_exists('canSendTelegram', $remoteJson)) {
+                                $remoteCanTg = filter_var($remoteJson['canSendTelegram'], FILTER_VALIDATE_BOOLEAN);
+                            }
+                            if (isset($overrides['updated'][$u]) && is_array($overrides['updated'][$u]) && array_key_exists('canSendTelegram', $overrides['updated'][$u])) {
+                                $remoteCanTg = !empty($overrides['updated'][$u]['canSendTelegram']);
+                            }
+                        }
+
                         $sessionData = [
                             'username' => $remoteJson['username'] ?? $u,
-                            'role' => strtolower($remoteJson['role'] ?? 'user') === 'superadmin' ? 'superadmin' : 'user',
+                            'role' => $remoteRole,
                             'nama' => $remoteJson['nama'] ?? ($remoteJson['username'] ?? $u),
+                            'canSendTelegram' => $remoteCanTg,
                             'login_at' => now()->toIso8601String(),
                         ];
                         session(['mata_user' => $sessionData]);
@@ -613,6 +696,7 @@ class GasBridgeController extends Controller
                             'username' => $sessionData['username'],
                             'role' => $sessionData['role'],
                             'nama' => $sessionData['nama'],
+                            'canSendTelegram' => $sessionData['canSendTelegram'],
                         ];
                     } elseif ($remoteJson && ($remoteJson['pending'] ?? false)) {
                         return ['success' => false, 'pending' => true];
@@ -653,10 +737,12 @@ class GasBridgeController extends Controller
 
         RateLimiter::clear($throttleKey);
 
+        $foundRole = strtolower($found['role'] ?? 'user') === 'superadmin' ? 'superadmin' : 'user';
         $sessionData = [
             'username' => $found['username'],
-            'role' => strtolower($found['role'] ?? 'user') === 'superadmin' ? 'superadmin' : 'user',
+            'role' => $foundRole,
             'nama' => $found['nama'] ?? $found['username'],
+            'canSendTelegram' => $foundRole === 'superadmin' || !empty($found['canSendTelegram']),
             'login_at' => now()->toIso8601String(),
         ];
         session(['mata_user' => $sessionData]);
@@ -667,6 +753,7 @@ class GasBridgeController extends Controller
             'username' => $sessionData['username'],
             'role' => $sessionData['role'],
             'nama' => $sessionData['nama'],
+            'canSendTelegram' => $sessionData['canSendTelegram'],
         ];
     }
 
@@ -678,12 +765,14 @@ class GasBridgeController extends Controller
         $users = $this->loadUsers(forceGoogleSync: true);
         $activeUsers = array_values(array_filter($users, fn ($u) => ($u['status'] ?? 'aktif') !== 'pending'));
         $safeUsers = array_map(function ($u) {
+            $role = $u['role'] ?? 'user';
             return [
                 'username' => $u['username'],
-                'role' => $u['role'] ?? 'user',
+                'role' => $role,
                 'status' => $u['status'] ?? 'aktif',
                 'nama' => $u['nama'] ?? $u['username'],
                 'isHashed' => (bool) ($u['isHashed'] ?? true),
+                'canSendTelegram' => $role === 'superadmin' || !empty($u['canSendTelegram']),
             ];
         }, $activeUsers);
 
@@ -693,12 +782,13 @@ class GasBridgeController extends Controller
     /**
      * Tambah akun baru oleh Superadmin
      */
-    protected function addUser(string $username, string $password, string $role, string $nama): array
+    protected function addUser(string $username, string $password, string $role, string $nama, bool $canSendTelegram = false): array
     {
         $uName = trim($username);
         $uPass = trim($password);
         $uRole = strtolower(trim($role)) === 'superadmin' ? 'superadmin' : 'user';
         $uNama = trim($nama) ?: $uName;
+        $finalCanTg = ($uRole === 'superadmin') || $canSendTelegram;
 
         if ($uName === '' || $uPass === '') {
             return ['success' => false, 'error' => 'Username dan password wajib diisi.'];
@@ -718,6 +808,7 @@ class GasBridgeController extends Controller
             'password' => $uPass,
             'role' => $uRole,
             'nama' => $uNama,
+            'canSendTelegram' => $finalCanTg ? 'true' : 'false',
         ]);
         if ($gasRes !== null && !($gasRes['success'] ?? false)) {
             return ['success' => false, 'error' => $gasRes['error'] ?? 'Gagal menambah akun di Google Sheet.'];
@@ -730,6 +821,7 @@ class GasBridgeController extends Controller
             'status' => 'aktif',
             'nama' => $uNama,
             'isHashed' => true,
+            'canSendTelegram' => $finalCanTg,
         ];
         $users[] = $newUser;
         $this->saveUsers($users);
@@ -737,20 +829,20 @@ class GasBridgeController extends Controller
         $overrides = $this->loadUserOverrides();
         $key = strtolower($uName);
         unset($overrides['deleted'][$key]);
-        if ($gasRes !== null && ($gasRes['success'] ?? false)) {
+        if ($gasRes !== null && ($gasRes['success'] ?? false) && !empty($gasRes['canSendTelegramSynced'])) {
             unset($overrides['updated'][$key]);
         } else {
             $overrides['updated'][$key] = $newUser;
         }
         $this->saveUserOverrides($overrides);
 
-        return ['success' => true, 'synced_to_sheet' => ($gasRes !== null)];
+        return ['success' => true, 'canSendTelegram' => $finalCanTg, 'synced_to_sheet' => ($gasRes !== null && !empty($gasRes['canSendTelegramSynced']))];
     }
 
     /**
      * Update akun oleh Superadmin
      */
-    protected function updateUser(string $username, string $password, string $role, string $nama): array
+    protected function updateUser(string $username, string $password, string $role, string $nama, ?bool $canSendTelegram = null): array
     {
         $uName = trim($username);
         $uPass = trim($password);
@@ -778,14 +870,22 @@ class GasBridgeController extends Controller
             }
         }
 
+        $finalCanTg = ($uRole === 'superadmin')
+            ? true
+            : ($canSendTelegram !== null ? $canSendTelegram : !empty($targetUser['canSendTelegram']));
+
         $requester = session('mata_user')['username'] ?? 'superadmin';
-        $gasRes = $this->callGoogleAppsScript('updateUser', [
+        $gasQuery = [
             'requester' => $requester,
             'username' => $targetUser['username'],
             'password' => $uPass,
             'role' => $uRole,
             'nama' => $uNama,
-        ]);
+        ];
+        if ($uRole === 'superadmin' || $canSendTelegram !== null) {
+            $gasQuery['canSendTelegram'] = $finalCanTg ? 'true' : 'false';
+        }
+        $gasRes = $this->callGoogleAppsScript('updateUser', $gasQuery);
         if ($gasRes !== null && !($gasRes['success'] ?? false)) {
             return ['success' => false, 'error' => $gasRes['error'] ?? 'Gagal memperbarui akun di Google Sheet.'];
         }
@@ -801,6 +901,7 @@ class GasBridgeController extends Controller
                 if ($uNama !== '') {
                     $u['nama'] = $uNama;
                 }
+                $u['canSendTelegram'] = $finalCanTg;
                 $updatedRecord = $u;
                 break;
             }
@@ -810,14 +911,74 @@ class GasBridgeController extends Controller
         $this->saveUsers($users);
 
         $overrides = $this->loadUserOverrides();
-        if ($gasRes !== null && ($gasRes['success'] ?? false)) {
+        if ($gasRes !== null && ($gasRes['success'] ?? false) && !empty($gasRes['canSendTelegramSynced'])) {
             unset($overrides['updated'][$targetKey]);
         } elseif ($updatedRecord) {
             $overrides['updated'][$targetKey] = $updatedRecord;
         }
         $this->saveUserOverrides($overrides);
 
-        return ['success' => true, 'synced_to_sheet' => ($gasRes !== null)];
+        return ['success' => true, 'canSendTelegram' => $finalCanTg, 'synced_to_sheet' => ($gasRes !== null && !empty($gasRes['canSendTelegramSynced']))];
+    }
+
+    /**
+     * Atur izin kirim laporan Telegram untuk satu akun oleh Superadmin
+     */
+    protected function setUserTelegramAccess(string $username, bool $allowed): array
+    {
+        $targetKey = strtolower(trim($username));
+        if ($targetKey === '') {
+            return ['success' => false, 'error' => 'Username tidak valid.'];
+        }
+
+        $users = $this->loadUsers(forceGoogleSync: true);
+        $targetUser = null;
+        foreach ($users as $u) {
+            if (strtolower($u['username']) === $targetKey) {
+                $targetUser = $u;
+                break;
+            }
+        }
+        if (!$targetUser) {
+            return ['success' => false, 'error' => 'Akun tidak ditemukan.'];
+        }
+
+        $finalAllowed = (($targetUser['role'] ?? 'user') === 'superadmin') || $allowed;
+        $requester = session('mata_user')['username'] ?? 'superadmin';
+        $gasRes = $this->callGoogleAppsScript('setUserTelegramAccess', [
+            'requester' => $requester,
+            'username' => $targetUser['username'],
+            'canSendTelegram' => $finalAllowed ? 'true' : 'false',
+        ]);
+        if ($gasRes !== null && !($gasRes['success'] ?? false)) {
+            return ['success' => false, 'error' => $gasRes['error'] ?? 'Gagal memperbarui akses Telegram di Google Sheet.'];
+        }
+
+        $updatedRecord = null;
+        foreach ($users as &$u) {
+            if (strtolower($u['username']) === $targetKey) {
+                $u['canSendTelegram'] = $finalAllowed;
+                $updatedRecord = $u;
+                break;
+            }
+        }
+        unset($u);
+        $this->saveUsers($users);
+
+        $overrides = $this->loadUserOverrides();
+        if ($gasRes !== null && ($gasRes['success'] ?? false) && !empty($gasRes['canSendTelegramSynced'])) {
+            unset($overrides['updated'][$targetKey]);
+        } elseif ($updatedRecord) {
+            $overrides['updated'][$targetKey] = $updatedRecord;
+        }
+        $this->saveUserOverrides($overrides);
+
+        return [
+            'success' => true,
+            'username' => $targetUser['username'],
+            'canSendTelegram' => $finalAllowed,
+            'synced_to_sheet' => ($gasRes !== null && !empty($gasRes['canSendTelegramSynced'])),
+        ];
     }
 
     /**

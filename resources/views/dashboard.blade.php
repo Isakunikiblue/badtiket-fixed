@@ -2461,7 +2461,7 @@
                         body: JSON.stringify(payload)
                     })
                     .then(r => {
-                        if (action === 'sendTelegramReport') {
+                        if (action === 'sendTelegramReport' || action === 'setUserTelegramAccess') {
                             return r.json().catch(() => ({ success: false, error: 'HTTP ' + r.status }));
                         }
                         if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -2471,7 +2471,7 @@
                         if (onSuccess) onSuccess(res);
                     })
                     .catch(err => {
-                        if (action === 'sendTelegramReport') {
+                        if (action === 'sendTelegramReport' || action === 'setUserTelegramAccess') {
                             if (onFail) onFail(err);
                             else console.error('RPC error [' + action + ']:', err);
                             return;
@@ -2523,11 +2523,16 @@
                         getAllUsers: function (requester) {
                             executeApiCall('getAllUsers', { requesterUsername: requester }, successCb, failCb);
                         },
-                        addUser: function (currentUser, username, password, role, nama) {
-                            executeApiCall('addUser', { currentUser: currentUser, username: username, password: password, role: role, nama: nama }, successCb, failCb);
+                        addUser: function (currentUser, username, password, role, nama, canSendTelegram) {
+                            executeApiCall('addUser', { currentUser: currentUser, username: username, password: password, role: role, nama: nama, canSendTelegram: !!canSendTelegram }, successCb, failCb);
                         },
-                        updateUser: function (currentUser, username, password, role, nama) {
-                            executeApiCall('updateUser', { currentUser: currentUser, username: username, password: password, role: role, nama: nama }, successCb, failCb);
+                        updateUser: function (currentUser, username, password, role, nama, canSendTelegram) {
+                            const p = { currentUser: currentUser, username: username, password: password, role: role, nama: nama };
+                            if (canSendTelegram !== undefined) p.canSendTelegram = !!canSendTelegram;
+                            executeApiCall('updateUser', p, successCb, failCb);
+                        },
+                        setUserTelegramAccess: function (currentUser, username, canSendTelegram) {
+                            executeApiCall('setUserTelegramAccess', { currentUser: currentUser, username: username, canSendTelegram: !!canSendTelegram }, successCb, failCb);
                         },
                         deleteUser: function (currentUser, username) {
                             executeApiCall('deleteUser', { currentUser: currentUser, username: username }, successCb, failCb);
@@ -2953,6 +2958,7 @@
   // Data akun yang sedang login, diinisialisasi dari sesi server yang aman
   let currentUsername = @json($currentUser['username'] ?? '');
   let currentUserRole = @json($currentUser['role'] ?? '');
+  let currentUserCanSendTelegram = @json(!empty($currentUser['canSendTelegram']) || (($currentUser['role'] ?? '') === 'superadmin'));
 
   function togglePasswordVisibility() {
     if (window.LoginComponents && window.LoginComponents.PasswordField) {
@@ -2998,6 +3004,7 @@
     const onSuccess = function (result, enteredUser) {
       currentUsername = result.username || enteredUser;
       currentUserRole = result.role || 'user';
+      currentUserCanSendTelegram = (currentUserRole === 'superadmin') || Boolean(result.canSendTelegram);
       if (typeof google !== 'undefined' && google.script && google.script.run &&
           google.script.run.logActivity && String(currentUsername).trim().toLowerCase() !== 'superadmin') {
         google.script.run.logActivity(currentUsername, currentUserRole, 'Login');
@@ -4880,6 +4887,7 @@
                                 <option value="all">Semua role</option>
                                 <option value="superadmin">Superadmin</option>
                                 <option value="user">View (User)</option>
+                                <option value="telegram">Akses Kirim Telegram</option>
                             </select>
                         </div>
                     </div>
@@ -4888,12 +4896,13 @@
                         <table class="mata-table">
                             <thead>
                                 <tr>
-                                    <th width="6%" class="text-center">No</th>
-                                    <th width="18%">Username</th>
-                                    <th width="22%">Nama</th>
-                                    <th width="16%">Password</th>
-                                    <th width="22%">Role dan hak akses</th>
-                                    <th width="16%" class="text-center">Aksi</th>
+                                    <th width="5%" class="text-center">No</th>
+                                    <th width="15%">Username</th>
+                                    <th width="19%">Nama</th>
+                                    <th width="15%">Password</th>
+                                    <th width="18%">Role dan hak akses</th>
+                                    <th width="16%" class="text-center">Kirim Telegram</th>
+                                    <th width="12%" class="text-center">Aksi</th>
                                 </tr>
                             </thead>
                             <tbody id="userManagementTable"></tbody>
@@ -4901,7 +4910,7 @@
                     </div>
 
                     <div class="mata-stage-meta">
-                        <span>Role <strong>Superadmin</strong> dapat mengelola akun dan log aktivitas. Role <strong>View</strong> hanya melihat dashboard.</span>
+                        <span>Role <strong>Superadmin</strong> dapat mengelola akun, log aktivitas, dan memberi izin <strong>Kirim Telegram</strong> ke akun <strong>View</strong> tertentu.</span>
                         <span id="userFilteredCountText"></span>
                     </div>
                 </section>
@@ -5084,13 +5093,24 @@
                     </div>
                     <div class="mb-2">
                         <label class="form-label small fw-bold text-muted">Role &amp; Hak Akses</label>
-                        <select id="userFormRole" class="form-select rounded-3">
+                        <select id="userFormRole" class="form-select rounded-3" onchange="syncUserFormTelegramToggle()">
                             <option value="user">View (User - Akses Terbatas)</option>
                             <option value="superadmin">Superadmin (Akses Penuh)</option>
                         </select>
                         <div class="form-text small text-muted mt-1.5">
                             <i class="fa-solid fa-circle-info me-1"></i> Role <strong>View</strong> hanya dapat melihat
                             dashboard analitik. Role <strong>Superadmin</strong> dapat mengelola akun dan audit log.
+                        </div>
+                        <div class="mt-3 pt-2 border-top">
+                            <div class="form-check form-switch d-flex align-items-center gap-2 ps-0">
+                                <input class="form-check-input ms-0 mt-0 tg-access-switch" type="checkbox" role="switch" id="userFormCanSendTelegram">
+                                <label class="form-check-label small fw-semibold" for="userFormCanSendTelegram">
+                                    <i class="fa-solid fa-paper-plane me-1 text-danger" aria-hidden="true"></i>Izinkan kirim laporan Telegram
+                                </label>
+                            </div>
+                            <div class="form-text small text-muted mt-1" id="userFormTelegramHelp">
+                                Pengguna ini dapat mengirim laporan Fixed &amp; Mobile ke Telegram dari dashboard.
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -5514,13 +5534,18 @@
             }
         }
 
-        // Menampilkan/menyembunyikan menu "Kelola Akun" & "Log Aktivitas" sesuai role akun yang login
+        function canCurrentUserSendTelegram() {
+            return currentUserRole === 'superadmin' || Boolean(currentUserCanSendTelegram);
+        }
+
+        // Menampilkan/menyembunyikan menu "Kelola Akun", "Log Aktivitas" & "Kirim Telegram" sesuai hak akses akun yang login
         function applyUserRoleUI() {
             const navUserMgmt = document.getElementById('navUserMgmt');
             if (navUserMgmt) {
                 navUserMgmt.style.display = (currentUserRole === 'superadmin') ? '' : 'none';
             }
             const isAdmin = (currentUserRole === 'superadmin');
+            const canSendTg = canCurrentUserSendTelegram();
             const sidebarAdminGroup = document.getElementById('sidebarAdminGroup');
             if (sidebarAdminGroup) {
                 sidebarAdminGroup.style.display = isAdmin ? '' : 'none';
@@ -5531,11 +5556,11 @@
             }
             const btnTopSendTelegram = document.getElementById('btnTopSendTelegram');
             if (btnTopSendTelegram) {
-                btnTopSendTelegram.style.display = isAdmin ? 'inline-flex' : 'none';
+                btnTopSendTelegram.style.display = canSendTg ? 'inline-flex' : 'none';
             }
             const navSendTelegram = document.getElementById('navSendTelegram');
             if (navSendTelegram) {
-                navSendTelegram.style.display = isAdmin ? '' : 'none';
+                navSendTelegram.style.display = canSendTg ? '' : 'none';
             }
 
             const userBadge = document.getElementById('topHeaderUserBadge');
@@ -5590,7 +5615,7 @@
         }
 
         function openTelegramReportModal() {
-            if (currentUserRole !== 'superadmin') return;
+            if (!canCurrentUserSendTelegram()) return;
             const sidebar = document.querySelector('.sidebar');
             const overlay = document.getElementById('sidebarOverlay');
             if (sidebar && sidebar.classList.contains('show')) {
@@ -5613,7 +5638,7 @@
         }
 
         function submitTelegramReportSend() {
-            if (currentUserRole !== 'superadmin' || isSendingTelegramReport) return;
+            if (!canCurrentUserSendTelegram() || isSendingTelegramReport) return;
             const unitSel = document.getElementById('tgReportUnitSelect');
             const unit = unitSel ? unitSel.value : 'ALL';
             const product = selectedTelegramProduct || 'BOTH';
@@ -6009,6 +6034,7 @@
             // Reset akun & UI khusus superadmin, serta kembalikan ke halaman Dashboard untuk sesi berikutnya
             currentUsername = '';
             currentUserRole = '';
+            currentUserCanSendTelegram = false;
             const navUserMgmt = document.getElementById('navUserMgmt');
             if (navUserMgmt) navUserMgmt.style.display = 'none';
             const sidebarAdminGroup = document.getElementById('sidebarAdminGroup');
@@ -8232,12 +8258,12 @@
 
         function loadUserManagementTable() {
             const tbody = document.getElementById('userManagementTable');
-            tbody.innerHTML = `<tr><td colspan="6" class="text-center py-4 text-muted"><i class="fa-solid fa-circle-notch fa-spin me-2 text-glow-red"></i>Memuat data akun pengguna...</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="7" class="text-center py-4 text-muted"><i class="fa-solid fa-circle-notch fa-spin me-2 text-glow-red"></i>Memuat data akun pengguna...</td></tr>`;
 
             google.script.run.withSuccessHandler(function (res) {
                 if (!res || !res.success) {
                     allUsersManagementList = [];
-                    tbody.innerHTML = `<tr><td colspan="6" class="text-center py-4 text-muted">${escapeHtml((res && res.error) || 'Gagal memuat data akun.')}</td></tr>`;
+                    tbody.innerHTML = `<tr><td colspan="7" class="text-center py-4 text-muted">${escapeHtml((res && res.error) || 'Gagal memuat data akun.')}</td></tr>`;
                     return;
                 }
                 allUsersManagementList = res.users || [];
@@ -8260,6 +8286,7 @@
                 if (roleFilter === 'all') return true;
                 if (roleFilter === 'superadmin') return u.role === 'superadmin';
                 if (roleFilter === 'user') return u.role !== 'superadmin';
+                if (roleFilter === 'telegram') return u.role === 'superadmin' || Boolean(u.canSendTelegram);
                 return true;
             });
 
@@ -8269,6 +8296,46 @@
             if (userBadge) userBadge.innerText = `Total: ${allUsersManagementList.length} Pengguna`;
             const filteredText = document.getElementById('userFilteredCountText');
             if (filteredText) filteredText.innerText = `Menampilkan ${filtered.length} dari ${allUsersManagementList.length} pengguna`;
+        }
+
+        function toggleUserTelegramAccess(username, allowed, checkboxEl) {
+            if (currentUserRole !== 'superadmin') return;
+            const prev = !allowed;
+            if (checkboxEl) checkboxEl.disabled = true;
+            const wrap = checkboxEl ? checkboxEl.closest('.tg-access-toggle-wrap') : null;
+            const statusEl = wrap ? wrap.querySelector('.tg-access-status') : null;
+
+            google.script.run.withSuccessHandler(function (res) {
+                if (checkboxEl) checkboxEl.disabled = false;
+                if (res && res.success) {
+                    const finalState = Boolean(res.canSendTelegram);
+                    const targetObj = allUsersManagementList.find(u => String(u.username).toLowerCase() === String(username).toLowerCase());
+                    if (targetObj) targetObj.canSendTelegram = finalState;
+                    if (checkboxEl) checkboxEl.checked = finalState;
+                    if (statusEl) {
+                        statusEl.textContent = finalState ? 'Aktif' : 'Nonaktif';
+                        statusEl.classList.toggle('is-on', finalState);
+                        statusEl.classList.toggle('is-off', !finalState);
+                    }
+                    showAdminToast(finalState
+                        ? `Akun "${username}" kini diizinkan mengirim laporan Telegram.`
+                        : `Izin kirim Telegram untuk akun "${username}" dicabut.`);
+                    const roleFilterEl = document.getElementById('filterUserRoleSelect');
+                    if (roleFilterEl && roleFilterEl.value === 'telegram') {
+                        filterUserManagementTable();
+                    }
+                } else {
+                    if (checkboxEl) checkboxEl.checked = prev;
+                    alert((res && res.error) || 'Gagal mengubah izin kirim Telegram.');
+                }
+            }).withFailureHandler(function (err) {
+                if (checkboxEl) {
+                    checkboxEl.disabled = false;
+                    checkboxEl.checked = prev;
+                }
+                alert('Terjadi kesalahan sistem saat mengubah izin Telegram.');
+                console.error(err);
+            }).setUserTelegramAccess(currentUsername, username, allowed);
         }
 
         // Mengubah role akun secara cepat langsung dari baris tabel Daftar Akun
@@ -8315,13 +8382,29 @@
             const tbody = document.getElementById('userManagementTable');
             if (!tbody) return;
             if (list.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="6" class="text-center py-4 text-muted"><i class="fa-regular fa-user me-2"></i>Tidak ada akun yang sesuai kriteria.</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="7" class="text-center py-4 text-muted"><i class="fa-regular fa-user me-2"></i>Tidak ada akun yang sesuai kriteria.</td></tr>`;
                 return;
             }
 
             tbody.innerHTML = list.map((u, idx) => {
                 const isSuperadmin = (u.role === 'superadmin');
+                const canSendTg = isSuperadmin || Boolean(u.canSendTelegram);
                 const roleSelectClass = isSuperadmin ? 'role-superadmin-select' : 'role-user-select';
+                const tgCellHtml = isSuperadmin
+                    ? `<div class="tg-access-toggle-wrap justify-content-center" title="Superadmin selalu dapat mengirim laporan Telegram">
+                         <div class="form-check form-switch m-0">
+                           <input class="form-check-input tg-access-switch" type="checkbox" role="switch" checked disabled aria-label="Akses kirim Telegram selalu aktif untuk superadmin">
+                         </div>
+                         <span class="tg-access-auto-badge">Selalu aktif</span>
+                       </div>`
+                    : `<div class="tg-access-toggle-wrap justify-content-center">
+                         <div class="form-check form-switch m-0">
+                           <input class="form-check-input tg-access-switch" type="checkbox" role="switch" ${canSendTg ? 'checked' : ''}
+                                  onchange="toggleUserTelegramAccess('${escapeJsAttr(u.username)}', this.checked, this)"
+                                  aria-label="Izinkan ${escapeHtml(u.username)} mengirim laporan Telegram">
+                         </div>
+                         <span class="tg-access-status ${canSendTg ? 'is-on' : 'is-off'}">${canSendTg ? 'Aktif' : 'Nonaktif'}</span>
+                       </div>`;
 
                 return `
           <tr>
@@ -8355,7 +8438,10 @@
               </div>
             </td>
             <td class="text-center">
-              <button class="btn-download-chart me-1" onclick="openUserModal('edit', '${escapeJsAttr(u.username)}', '${escapeJsAttr(u.role)}', '${escapeJsAttr(u.nama)}')" title="Edit Akun">
+              ${tgCellHtml}
+            </td>
+            <td class="text-center">
+              <button class="btn-download-chart me-1" onclick="openUserModal('edit', '${escapeJsAttr(u.username)}', '${escapeJsAttr(u.role)}', '${escapeJsAttr(u.nama)}', ${canSendTg ? 'true' : 'false'})" title="Edit Akun">
                 <i class="fa-solid fa-pen"></i>
               </button>
               <button class="btn-download-chart" style="background:#FEE2E2; border-color:#FCA5A5; color:#A30030;" onclick="deleteUserAccount('${escapeJsAttr(u.username)}')" title="Hapus Akun">
@@ -8367,7 +8453,27 @@
             }).join('');
         }
 
-        function openUserModal(mode, username, role, nama) {
+        let userFormPrevTelegramState = false;
+
+        function syncUserFormTelegramToggle() {
+            const roleSel = document.getElementById('userFormRole');
+            const tgCheck = document.getElementById('userFormCanSendTelegram');
+            const tgHelp = document.getElementById('userFormTelegramHelp');
+            if (!roleSel || !tgCheck) return;
+            const isSuper = roleSel.value === 'superadmin';
+            if (isSuper) {
+                if (!tgCheck.disabled) userFormPrevTelegramState = tgCheck.checked;
+                tgCheck.checked = true;
+                tgCheck.disabled = true;
+                if (tgHelp) tgHelp.textContent = 'Superadmin selalu memiliki akses kirim laporan Telegram.';
+            } else {
+                tgCheck.disabled = false;
+                tgCheck.checked = Boolean(userFormPrevTelegramState);
+                if (tgHelp) tgHelp.textContent = 'Pengguna ini dapat mengirim laporan Fixed & Mobile ke Telegram dari dashboard.';
+            }
+        }
+
+        function openUserModal(mode, username, role, nama, canSendTelegram) {
             userFormMode = mode;
             userFormEditingUsername = username || '';
 
@@ -8378,7 +8484,15 @@
             document.getElementById('userFormPassword').value = '';
             document.getElementById('userFormPasswordLabel').innerText =
                 (mode === 'edit') ? 'Password Baru (kosongkan jika tidak diubah)' : 'Password';
-            document.getElementById('userFormRole').value = role || 'user';
+            const finalRole = role || 'user';
+            document.getElementById('userFormRole').value = finalRole;
+            userFormPrevTelegramState = (finalRole === 'superadmin') || Boolean(canSendTelegram);
+            const tgCheck = document.getElementById('userFormCanSendTelegram');
+            if (tgCheck) {
+                tgCheck.disabled = false;
+                tgCheck.checked = userFormPrevTelegramState;
+            }
+            syncUserFormTelegramToggle();
             document.getElementById('userFormModalTitle').innerHTML = (mode === 'edit')
                 ? '<i class="fa-solid fa-user-pen me-2"></i>Edit Akun'
                 : '<i class="fa-solid fa-user-plus me-2"></i>Tambah Akun';
@@ -8395,6 +8509,8 @@
             const uNama = document.getElementById('userFormNama').value.trim();
             const uPass = document.getElementById('userFormPassword').value.trim();
             const uRole = document.getElementById('userFormRole').value;
+            const tgCheck = document.getElementById('userFormCanSendTelegram');
+            const uCanTg = (uRole === 'superadmin') || (tgCheck ? Boolean(tgCheck.checked) : false);
             const alertBox = document.getElementById('userFormAlert');
             alertBox.classList.add('d-none');
 
@@ -8435,10 +8551,10 @@
 
             if (userFormMode === 'add') {
                 google.script.run.withSuccessHandler(handleResult).withFailureHandler(handleFailure)
-                    .addUser(currentUsername, uName, uPass, uRole, uNama);
+                    .addUser(currentUsername, uName, uPass, uRole, uNama, uCanTg);
             } else {
                 google.script.run.withSuccessHandler(handleResult).withFailureHandler(handleFailure)
-                    .updateUser(currentUsername, userFormEditingUsername, uPass, uRole, uNama);
+                    .updateUser(currentUsername, userFormEditingUsername, uPass, uRole, uNama, uCanTg);
             }
         }
 

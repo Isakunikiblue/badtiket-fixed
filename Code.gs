@@ -37,7 +37,8 @@ function doGet(e) {
           role: u.role,
           status: u.status,
           nama: u.nama,
-          isHashed: isHashed_(u.password)
+          isHashed: isHashed_(u.password),
+          canSendTelegram: u.role === 'superadmin' || !!u.canSendTelegram
         };
       });
       return jsonOut({ success: true, users: users });
@@ -50,10 +51,24 @@ function doGet(e) {
 
     // Manajemen Akun & Permohonan Akses dari integrasi eksternal / Laravel
     if (action === 'addUser') {
-      return jsonOut(addUser(params.requester || params.requesterUsername || 'superadmin', params.username || '', params.password || '', params.role || 'user', params.nama || ''));
+      return jsonOut(addUser(params.requester || params.requesterUsername || 'superadmin', params.username || '', params.password || '', params.role || 'user', params.nama || '', params.canSendTelegram));
     }
     if (action === 'updateUser') {
-      return jsonOut(updateUser(params.requester || params.requesterUsername || 'superadmin', params.username || '', params.password || '', params.role || 'user', params.nama || ''));
+      return jsonOut(updateUser(
+        params.requester || params.requesterUsername || 'superadmin',
+        params.username || '',
+        params.password || '',
+        params.role || 'user',
+        params.nama || '',
+        params.canSendTelegram !== undefined ? params.canSendTelegram : undefined
+      ));
+    }
+    if (action === 'setUserTelegramAccess') {
+      return jsonOut(setUserTelegramAccess(
+        params.requester || params.requesterUsername || 'superadmin',
+        params.username || '',
+        params.canSendTelegram !== undefined ? params.canSendTelegram : params.allowed
+      ));
     }
     if (action === 'deleteUser') {
       return jsonOut(deleteUser(params.requester || params.requesterUsername || 'superadmin', params.username || ''));
@@ -303,24 +318,37 @@ function getActivityLogs(requesterUsername) {
   }
 }
 
+function parseBoolFlag_(val) {
+  if (val === true) return true;
+  if (val === false || val === null || val === undefined) return false;
+  const s = String(val).trim().toLowerCase();
+  return s === 'true' || s === '1' || s === 'ya' || s === 'yes' || s === 'aktif' || s === 'enabled';
+}
+
 function ensureUsersSheet_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   let sheet = ss.getSheetByName(USERS_SHEET_NAME);
   if (!sheet) {
     sheet = ss.insertSheet(USERS_SHEET_NAME);
-    sheet.getRange(1, 1, 1, 5).setValues([['Username', 'Password', 'Role', 'Status', 'Nama']]);
-    sheet.getRange(2, 1, 2, 5).setValues([
-      ['superadmin', hashPassword_('password123'), 'superadmin', 'aktif', 'Superadmin'],
-      ['badtiket', hashPassword_('badtiket@2026'), 'user', 'aktif', 'Viewer']
+    sheet.getRange(1, 1, 1, 6).setValues([['Username', 'Password', 'Role', 'Status', 'Nama', 'TelegramAccess']]);
+    sheet.getRange(2, 1, 2, 6).setValues([
+      ['superadmin', hashPassword_('password123'), 'superadmin', 'aktif', 'Superadmin', 'ya'],
+      ['badtiket', hashPassword_('badtiket@2026'), 'user', 'aktif', 'Viewer', 'tidak']
     ]);
   } else if (sheet.getLastRow() < 2) {
-    sheet.getRange(2, 1, 2, 5).setValues([
-      ['superadmin', hashPassword_('password123'), 'superadmin', 'aktif', 'Superadmin'],
-      ['badtiket', hashPassword_('badtiket@2026'), 'user', 'aktif', 'Viewer']
+    sheet.getRange(1, 1, 1, 6).setValues([['Username', 'Password', 'Role', 'Status', 'Nama', 'TelegramAccess']]);
+    sheet.getRange(2, 1, 2, 6).setValues([
+      ['superadmin', hashPassword_('password123'), 'superadmin', 'aktif', 'Superadmin', 'ya'],
+      ['badtiket', hashPassword_('badtiket@2026'), 'user', 'aktif', 'Viewer', 'tidak']
     ]);
-  } else if (sheet.getLastColumn() < 5) {
-    // Sheet sudah ada tapi dibuat sebelum kolom Nama ditambahkan -> tambahkan headernya saja
-    sheet.getRange(1, 5).setValue('Nama');
+  } else {
+    if (sheet.getLastColumn() < 5) {
+      // Sheet sudah ada tapi dibuat sebelum kolom Nama ditambahkan -> tambahkan headernya saja
+      sheet.getRange(1, 5).setValue('Nama');
+    }
+    if (sheet.getLastColumn() < 6) {
+      sheet.getRange(1, 6).setValue('TelegramAccess');
+    }
   }
   return sheet;
 }
@@ -329,17 +357,22 @@ function getUsersRaw_() {
   const sheet = ensureUsersSheet_();
   const lastRow = sheet.getLastRow();
   if (lastRow < 2) return [];
-  const values = sheet.getRange(2, 1, lastRow - 1, 5).getValues();
+  const numCols = Math.max(5, Math.min(6, sheet.getLastColumn()));
+  const values = sheet.getRange(2, 1, lastRow - 1, numCols).getValues();
   return values
-    .map((r, idx) => ({
-      row: idx + 2,
-      username: String(r[0] || '').trim(),
-      password: String(r[1] || ''),
-      role: String(r[2] || '').trim().toLowerCase() === 'superadmin' ? 'superadmin' : 'user',
-      // Baris lama tanpa kolom Status dianggap 'aktif' (supaya akun yang sudah ada tidak mendadak terkunci)
-      status: String(r[3] || '').trim().toLowerCase() === 'pending' ? 'pending' : 'aktif',
-      nama: String(r[4] || '').trim()
-    }))
+    .map((r, idx) => {
+      const role = String(r[2] || '').trim().toLowerCase() === 'superadmin' ? 'superadmin' : 'user';
+      return {
+        row: idx + 2,
+        username: String(r[0] || '').trim(),
+        password: String(r[1] || ''),
+        role: role,
+        // Baris lama tanpa kolom Status dianggap 'aktif' (supaya akun yang sudah ada tidak mendadak terkunci)
+        status: String(r[3] || '').trim().toLowerCase() === 'pending' ? 'pending' : 'aktif',
+        nama: String(r[4] || '').trim(),
+        canSendTelegram: role === 'superadmin' || parseBoolFlag_(r[5])
+      };
+    })
     .filter(u => u.username !== '');
 }
 
@@ -381,7 +414,13 @@ function validateLogin(username, password) {
       return { success: false };
     }
 
-    return { success: true, username: found.username, role: found.role };
+    return {
+      success: true,
+      username: found.username,
+      role: found.role,
+      nama: found.nama,
+      canSendTelegram: found.role === 'superadmin' || !!found.canSendTelegram
+    };
   } catch (error) {
     Logger.log("Error pada validateLogin: " + error.toString());
     return { success: false, error: error.toString() };
@@ -451,7 +490,7 @@ function requestAccess(csdm, nama, password) {
     }
 
     const hashedPass = hashPassword_(uPass);
-    sheet.appendRow([uName, hashedPass, 'user', 'pending', uNama]);
+    sheet.appendRow([uName, hashedPass, 'user', 'pending', uNama, 'tidak']);
     return { success: true };
   } catch (error) {
     return { success: false, error: error.toString() };
@@ -474,7 +513,8 @@ function getAllUsers(requesterUsername) {
         role: u.role,
         password: isHashed_(u.password) ? 'SHA256:' + u.password.substring(0, 8) + '...' : u.password,
         isHashed: isHashed_(u.password),
-        nama: u.nama
+        nama: u.nama,
+        canSendTelegram: u.role === 'superadmin' || !!u.canSendTelegram
       }))
     };
   } catch (error) {
@@ -576,7 +616,7 @@ function rejectUser(requesterUsername, targetUsername) {
 }
 
 // Menambah akun baru -- HANYA superadmin yang boleh (langsung berstatus 'aktif')
-function addUser(requesterUsername, newUsername, newPassword, newRole, newNama) {
+function addUser(requesterUsername, newUsername, newPassword, newRole, newNama, canSendTelegram) {
   try {
     const sheet = ensureUsersSheet_();
     const users = getUsersRaw_();
@@ -590,6 +630,7 @@ function addUser(requesterUsername, newUsername, newPassword, newRole, newNama) 
     const uPass = String(newPassword || '').trim();
     const uRole = String(newRole || '').trim().toLowerCase() === 'superadmin' ? 'superadmin' : 'user';
     const uNama = String(newNama || '').trim();
+    const allowTg = (uRole === 'superadmin') || parseBoolFlag_(canSendTelegram);
 
     if (!uName || !uPass) {
       return { success: false, error: 'Username dan password wajib diisi.' };
@@ -599,15 +640,15 @@ function addUser(requesterUsername, newUsername, newPassword, newRole, newNama) 
     }
 
     const hashedPass = hashPassword_(uPass);
-    sheet.appendRow([uName, hashedPass, uRole, 'aktif', uNama]);
-    return { success: true };
+    sheet.appendRow([uName, hashedPass, uRole, 'aktif', uNama, allowTg ? 'ya' : 'tidak']);
+    return { success: true, canSendTelegram: allowTg, canSendTelegramSynced: true };
   } catch (error) {
     return { success: false, error: error.toString() };
   }
 }
 
-// Mengedit akun (password & role) -- HANYA superadmin yang boleh
-function updateUser(requesterUsername, targetUsername, newPassword, newRole, newNama) {
+// Mengedit akun (password, role, nama, akses kirim Telegram) -- HANYA superadmin yang boleh
+function updateUser(requesterUsername, targetUsername, newPassword, newRole, newNama, canSendTelegram) {
   try {
     const sheet = ensureUsersSheet_();
     const users = getUsersRaw_();
@@ -641,7 +682,42 @@ function updateUser(requesterUsername, targetUsername, newPassword, newRole, new
     }
     sheet.getRange(target.row, 3).setValue(uRole);
     if (uNama) sheet.getRange(target.row, 5).setValue(uNama);
-    return { success: true };
+    if (uRole === 'superadmin') {
+      sheet.getRange(target.row, 6).setValue('ya');
+    } else if (canSendTelegram !== undefined && canSendTelegram !== null && String(canSendTelegram).trim() !== '') {
+      sheet.getRange(target.row, 6).setValue(parseBoolFlag_(canSendTelegram) ? 'ya' : 'tidak');
+    }
+    return { success: true, canSendTelegramSynced: true };
+  } catch (error) {
+    return { success: false, error: error.toString() };
+  }
+}
+
+// Mengatur izin kirim laporan Telegram per user -- HANYA superadmin yang boleh
+function setUserTelegramAccess(requesterUsername, targetUsername, allowed) {
+  try {
+    const sheet = ensureUsersSheet_();
+    const users = getUsersRaw_();
+    const reqLc = String(requesterUsername || '').trim().toLowerCase();
+    const requester = users.find(u => u.username.toLowerCase() === reqLc && u.status === 'aktif');
+    if (!requester || requester.role !== 'superadmin') {
+      return { success: false, error: 'Akses ditolak. Hanya superadmin yang dapat mengatur akses Telegram.' };
+    }
+
+    const targetLc = String(targetUsername || '').trim().toLowerCase();
+    const target = users.find(u => u.username.toLowerCase() === targetLc);
+    if (!target) {
+      return { success: false, error: 'Akun tidak ditemukan.' };
+    }
+
+    const finalAllowed = (target.role === 'superadmin') || parseBoolFlag_(allowed);
+    sheet.getRange(target.row, 6).setValue(finalAllowed ? 'ya' : 'tidak');
+    return {
+      success: true,
+      username: target.username,
+      canSendTelegram: finalAllowed,
+      canSendTelegramSynced: true
+    };
   } catch (error) {
     return { success: false, error: error.toString() };
   }
