@@ -995,11 +995,12 @@ function buildTelegramReportPayload_(fixedRecs, mobileRecs, unitFilter, productF
 
   const today = new Date();
   const todayDay = today.getDate();
+  const todayMonthIdx = today.getMonth();
+  const todayYearNum = today.getFullYear();
   const monthNames = ['JANUARI', 'FEBRUARI', 'MARET', 'APRIL', 'MEI', 'JUNI', 'JULI', 'AGUSTUS', 'SEPTEMBER', 'OKTOBER', 'NOVEMBER', 'DESEMBER'];
   const shortMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
-  const todayMonthName = monthNames[today.getMonth()];
-  const todayShortName = shortMonths[today.getMonth()];
-  const todayYear = String(today.getFullYear());
+  const todayShortName = shortMonths[todayMonthIdx];
+  const todayYear = String(todayYearNum);
 
   const normMonth = function(raw) {
     const s = String(raw || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -1018,33 +1019,53 @@ function buildTelegramReportPayload_(fixedRecs, mobileRecs, unitFilter, productF
     if (s.indexOf('DES') === 0 || s.indexOf('DEC') === 0 || s === '12') return 'DESEMBER';
     return String(raw || '').trim().toUpperCase();
   };
+  const normYear = function(raw) {
+    const s = String(raw === undefined || raw === null ? '' : raw).trim();
+    if (!s) return todayYearNum;
+    const y = parseInt(s.replace(/[^0-9]/g, ''), 10);
+    return (!isNaN(y) && y >= 2000) ? y : 0;
+  };
 
-  const monthsInDataset = [];
-  const monthSet = new Set();
+  // Kumpulkan periode (tahun, bulan) valid yang memiliki tanggal numerik 1..31
+  // agar baris lama tanpa tanggal (mis. 2026-JANUARI..APRIL) tidak mengacaukan periode aktif
+  const periodMap = {};
   targetMtdPool.forEach(function(r) {
+    const d = parseInt(r[0], 10);
+    if (isNaN(d) || d < 1 || d > 31) return;
     const b = normMonth(r[1]);
-    if (b && !monthSet.has(b)) {
-      monthSet.add(b);
-      monthsInDataset.push(b);
+    const mIdx = monthNames.indexOf(b);
+    if (mIdx === -1) return;
+    const y = normYear(r[2]);
+    if (y < 2000) return;
+    const key = String(y) + '-' + (mIdx < 9 ? '0' : '') + String(mIdx + 1);
+    if (!periodMap[key]) {
+      periodMap[key] = { year: y, monthIdx: mIdx, monthName: b, sortKey: y * 12 + mIdx };
     }
   });
-  monthsInDataset.sort(function(a, b) {
-    return monthNames.indexOf(a) - monthNames.indexOf(b);
+  const periods = Object.keys(periodMap).map(function(k) { return periodMap[k]; }).sort(function(a, b) {
+    return a.sortKey - b.sortKey;
   });
 
-  let currMonth = todayMonthName;
-  let prevMonth = today.getMonth() > 0 ? monthNames[today.getMonth() - 1] : 'DESEMBER';
-  if (!monthSet.has(currMonth) && monthsInDataset.length > 0) {
-    currMonth = monthsInDataset[monthsInDataset.length - 1];
-    const currPos = monthNames.indexOf(currMonth);
-    prevMonth = currPos > 0 ? monthNames[currPos - 1] : (monthsInDataset.length > 1 ? monthsInDataset[monthsInDataset.length - 2] : '');
+  const todayKey = String(todayYearNum) + '-' + (todayMonthIdx < 9 ? '0' : '') + String(todayMonthIdx + 1);
+  let currYear = todayYearNum;
+  let currMonthIdx = todayMonthIdx;
+  let currMonth = monthNames[todayMonthIdx];
+  if (!periodMap[todayKey] && periods.length > 0) {
+    const latest = periods[periods.length - 1];
+    currYear = latest.year;
+    currMonthIdx = latest.monthIdx;
+    currMonth = latest.monthName;
   }
+  const prevYear = currMonthIdx > 0 ? currYear : (currYear - 1);
+  const prevMonthIdx = currMonthIdx > 0 ? (currMonthIdx - 1) : 11;
+  const prevMonth = monthNames[prevMonthIdx];
 
   let maxDay = 0;
   targetMtdPool.forEach(function(r) {
-    if (normMonth(r[1]) === currMonth) {
-      const d = parseInt(r[0], 10);
-      if (!isNaN(d) && d > maxDay) maxDay = d;
+    const d = parseInt(r[0], 10);
+    if (isNaN(d) || d < 1 || d > 31) return;
+    if (normMonth(r[1]) === currMonth && normYear(r[2]) === currYear) {
+      if (d > maxDay) maxDay = d;
     }
   });
   if (maxDay === 0) maxDay = todayDay;
@@ -1059,11 +1080,11 @@ function buildTelegramReportPayload_(fixedRecs, mobileRecs, unitFilter, productF
   };
   const isCurrMtd = function(r) {
     const d = parseInt(r[0], 10);
-    return normMonth(r[1]) === currMonth && !isNaN(d) && d >= 1 && d <= maxDay && matchActiveUnit(r);
+    return normMonth(r[1]) === currMonth && normYear(r[2]) === currYear && !isNaN(d) && d >= 1 && d <= maxDay && matchActiveUnit(r);
   };
   const isPrevMtd = function(r) {
     const d = parseInt(r[0], 10);
-    return normMonth(r[1]) === prevMonth && !isNaN(d) && d >= 1 && d <= maxDay && matchActiveUnit(r);
+    return normMonth(r[1]) === prevMonth && normYear(r[2]) === prevYear && !isNaN(d) && d >= 1 && d <= maxDay && matchActiveUnit(r);
   };
 
   const currMtdRecords = targetMtdPool.filter(isCurrMtd);
@@ -1160,7 +1181,8 @@ function buildTelegramReportPayload_(fixedRecs, mobileRecs, unitFilter, productF
   const prodBadge = activeProduct === 'MOBILE' ? '📱 [MOBILE]' : '🌐 [FIXED]';
   const lines = [];
   lines.push(`${prodBadge} Laporan Bad tiket \u2013 ${headerUnitLabel}`);
-  lines.push(`${todayDay} ${todayShortName} ${todayYear} | Data terakhir: ${maxDay} ${cShort}`);
+  const dataYearSuffix = currYear !== todayYearNum ? (' ' + currYear) : '';
+  lines.push(`${todayDay} ${todayShortName} ${todayYear} | Data terakhir: ${maxDay} ${cShort}${dataYearSuffix}`);
   lines.push('\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500');
 
   const pctStr = prevCount === 0 && currCount > 0 ? 'baru' : `${signStr}${pctDiff}% (${signStr}${diffCount})`;
@@ -1240,7 +1262,7 @@ function getAllTelegramUnitViews_(preloadedFixed, preloadedMobile) {
   try {
     if (!preloadedFixed && typeof CacheService !== 'undefined') {
       cache = CacheService.getScriptCache();
-      const cachedRaw = cache.get('mata_tg_views_v5');
+      const cachedRaw = cache.get('mata_tg_views_v6');
       if (cachedRaw) {
         const parsed = JSON.parse(cachedRaw);
         if (parsed && parsed['FIXED:ALL'] && parsed['MOBILE:ALL']) return parsed;
@@ -1272,7 +1294,7 @@ function getAllTelegramUnitViews_(preloadedFixed, preloadedMobile) {
 
   try {
     if (!cache && typeof CacheService !== 'undefined') cache = CacheService.getScriptCache();
-    if (cache) cache.put('mata_tg_views_v5', JSON.stringify(views), 300);
+    if (cache) cache.put('mata_tg_views_v6', JSON.stringify(views), 300);
   } catch (ignore) {}
 
   return views;

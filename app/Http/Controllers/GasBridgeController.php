@@ -1484,7 +1484,7 @@ class GasBridgeController extends Controller
      */
     protected function telegramViewsCachePath(): string
     {
-        return sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'mata_tg_views_v5.json';
+        return sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'mata_tg_views_v6.json';
     }
 
     /**
@@ -1540,11 +1540,11 @@ class GasBridgeController extends Controller
         $now = now()->timezone('Asia/Jakarta');
         $todayDay = (int) $now->format('j');
         $todayMonthNum = (int) $now->format('n');
+        $todayYearInt = (int) $now->format('Y');
         $todayYear = $now->format('Y');
 
         $monthNames = [1 => 'JANUARI', 2 => 'FEBRUARI', 3 => 'MARET', 4 => 'APRIL', 5 => 'MEI', 6 => 'JUNI', 7 => 'JULI', 8 => 'AGUSTUS', 9 => 'SEPTEMBER', 10 => 'OKTOBER', 11 => 'NOVEMBER', 12 => 'DESEMBER'];
         $shortMonths = [1 => 'Jan', 2 => 'Feb', 3 => 'Mar', 4 => 'Apr', 5 => 'Mei', 6 => 'Jun', 7 => 'Jul', 8 => 'Agu', 9 => 'Sep', 10 => 'Okt', 11 => 'Nov', 12 => 'Des'];
-        $todayMonth = $monthNames[$todayMonthNum] ?? 'DESEMBER';
         $todayShortName = $shortMonths[$todayMonthNum] ?? 'Des';
 
         $normMonth = function ($raw) {
@@ -1563,6 +1563,12 @@ class GasBridgeController extends Controller
             if (str_starts_with($s, 'NOV') || $s === '11') return 'NOVEMBER';
             if (str_starts_with($s, 'DES') || str_starts_with($s, 'DEC') || $s === '12') return 'DESEMBER';
             return strtoupper(trim((string) $raw));
+        };
+        $normYear = function ($raw) use ($todayYearInt): int {
+            $s = trim((string) $raw);
+            if ($s === '') return $todayYearInt;
+            $y = (int) preg_replace('/[^0-9]/', '', $s);
+            return $y >= 2000 ? $y : 0;
         };
 
         $formatMonthShort = function (string $m) use ($monthNames, $shortMonths): string {
@@ -1588,27 +1594,49 @@ class GasBridgeController extends Controller
         $productPools = ['FIXED' => $fixed, 'MOBILE' => $mobile];
 
         foreach ($productPools as $activeProduct => $targetMtdPool) {
-            $monthsInDataset = [];
+            // Kumpulkan periode (tahun, bulan) valid yang memiliki tanggal numerik 1..31
+            // agar baris lama tanpa tanggal (mis. 2026-JANUARI..APRIL) tidak mengacaukan periode aktif
+            $periodMap = [];
             foreach ($targetMtdPool as $r) {
+                $d = (int) ($r[0] ?? 0);
+                if ($d < 1 || $d > 31) continue;
                 $m = $normMonth($r[1] ?? '');
-                if ($m !== '' && !in_array($m, $monthsInDataset, true)) {
-                    $monthsInDataset[] = $m;
+                $mNum = array_search($m, $monthNames, true);
+                if ($mNum === false) continue;
+                $y = $normYear($r[2] ?? '');
+                if ($y < 2000) continue;
+                $pKey = sprintf('%04d-%02d', $y, $mNum);
+                if (!isset($periodMap[$pKey])) {
+                    $periodMap[$pKey] = ['year' => $y, 'monthNum' => $mNum, 'monthName' => $m, 'sortKey' => $y * 12 + ($mNum - 1)];
                 }
             }
-            usort($monthsInDataset, fn($a, $b) => array_search($a, $monthNames, true) <=> array_search($b, $monthNames, true));
+            $periods = array_values($periodMap);
+            usort($periods, fn($a, $b) => $a['sortKey'] <=> $b['sortKey']);
 
-            $currMonth = $todayMonth;
-            $prevMonth = $todayMonthNum > 1 ? $monthNames[$todayMonthNum - 1] : 'DESEMBER';
-            if (!in_array($currMonth, $monthsInDataset, true) && !empty($monthsInDataset)) {
-                $currMonth = $monthsInDataset[count($monthsInDataset) - 1];
-                $currPos = array_search($currMonth, $monthNames, true);
-                $prevMonth = ($currPos !== false && $currPos > 1) ? $monthNames[$currPos - 1] : (count($monthsInDataset) > 1 ? $monthsInDataset[count($monthsInDataset) - 2] : '');
+            $todayPKey = sprintf('%04d-%02d', $todayYearInt, $todayMonthNum);
+            if (isset($periodMap[$todayPKey])) {
+                $currYear = $todayYearInt;
+                $currMonthNum = $todayMonthNum;
+                $currMonth = $monthNames[$todayMonthNum];
+            } elseif (!empty($periods)) {
+                $latest = $periods[count($periods) - 1];
+                $currYear = $latest['year'];
+                $currMonthNum = $latest['monthNum'];
+                $currMonth = $latest['monthName'];
+            } else {
+                $currYear = $todayYearInt;
+                $currMonthNum = $todayMonthNum;
+                $currMonth = $monthNames[$todayMonthNum];
             }
+            $prevYear = $currMonthNum > 1 ? $currYear : ($currYear - 1);
+            $prevMonthNum = $currMonthNum > 1 ? ($currMonthNum - 1) : 12;
+            $prevMonth = $monthNames[$prevMonthNum];
 
             $maxDay = 0;
             foreach ($targetMtdPool as $r) {
-                if ($normMonth($r[1] ?? '') === $currMonth) {
-                    $d = (int) ($r[0] ?? 0);
+                $d = (int) ($r[0] ?? 0);
+                if ($d < 1 || $d > 31) continue;
+                if ($normMonth($r[1] ?? '') === $currMonth && $normYear($r[2] ?? '') === $currYear) {
                     if ($d > $maxDay) $maxDay = $d;
                 }
             }
@@ -1616,6 +1644,7 @@ class GasBridgeController extends Controller
 
             $cShort = $formatMonthShort($currMonth);
             $pShort = $formatMonthShort($prevMonth);
+            $dataYearSuffix = $currYear !== $todayYearInt ? " {$currYear}" : '';
             $normCatKey = function (?string $raw) use ($activeProduct): string {
                 $u = strtoupper(trim((string) preg_replace('/\s+/', ' ', (string) ($raw ?? ''))));
                 if ($u === '') return 'LAINNYA';
@@ -1631,8 +1660,9 @@ class GasBridgeController extends Controller
                 $u = strtoupper(trim((string) ($r[9] ?? '')));
                 if (!in_array($u, $canonicalUnits, true)) continue;
                 $m = $normMonth($r[1] ?? '');
-                if ($m === $currMonth) $currCanonical[] = $r;
-                elseif ($m === $prevMonth) $prevCanonical[] = $r;
+                $y = $normYear($r[2] ?? '');
+                if ($m === $currMonth && $y === $currYear) $currCanonical[] = $r;
+                elseif ($m === $prevMonth && $y === $prevYear) $prevCanonical[] = $r;
             }
 
             foreach ($unitTargets as $activeUnit) {
@@ -1710,7 +1740,7 @@ class GasBridgeController extends Controller
                 $prodBadge = $activeProduct === 'MOBILE' ? '📱 [MOBILE]' : '🌐 [FIXED]';
                 $lines = [];
                 $lines[] = "{$prodBadge} Laporan Bad tiket \u{2013} {$headerUnitLabel}";
-            $lines[] = "{$todayDay} {$todayShortName} {$todayYear} | Data terakhir: {$maxDay} {$cShort}";
+            $lines[] = "{$todayDay} {$todayShortName} {$todayYear} | Data terakhir: {$maxDay} {$cShort}{$dataYearSuffix}";
             $lines[] = str_repeat("\u{2500}", 33);
 
             $pctStr = ($prevCount === 0 && $currCount > 0) ? 'baru' : "{$sign}{$pct}% ({$sign}{$diff})";

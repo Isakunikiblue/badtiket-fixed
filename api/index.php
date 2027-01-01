@@ -14,7 +14,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($reqUri === '/mata-api/
     $rawBody = @file_get_contents('php://input');
     $upd = is_string($rawBody) && $rawBody !== '' ? @json_decode($rawBody, true) : null;
     if (is_array($upd)) {
-        $cachePath = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'mata_tg_views_v5.json';
+        $cachePath = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'mata_tg_views_v6.json';
         $botToken = (string) ($_ENV['TELEGRAM_BOT_TOKEN'] ?? getenv('TELEGRAM_BOT_TOKEN') ?: '');
 
         // 1. Fast-path klik tombol Produk/Unit Inline Keyboard
