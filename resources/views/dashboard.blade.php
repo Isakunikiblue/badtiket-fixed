@@ -2461,7 +2461,7 @@
                         body: JSON.stringify(payload)
                     })
                     .then(r => {
-                        if (action === 'sendTelegramReport' || action === 'setUserTelegramAccess') {
+                        if (action === 'sendTelegramReport' || action === 'previewTelegramReport' || action === 'setUserTelegramAccess') {
                             return r.json().catch(() => ({ success: false, error: 'HTTP ' + r.status }));
                         }
                         if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -2471,7 +2471,7 @@
                         if (onSuccess) onSuccess(res);
                     })
                     .catch(err => {
-                        if (action === 'sendTelegramReport' || action === 'setUserTelegramAccess') {
+                        if (action === 'sendTelegramReport' || action === 'previewTelegramReport' || action === 'setUserTelegramAccess') {
                             if (onFail) onFail(err);
                             else console.error('RPC error [' + action + ']:', err);
                             return;
@@ -2572,6 +2572,13 @@
                         },
                         sendTelegramReport: function (unit, product, forceRefresh) {
                             executeApiCall('sendTelegramReport', {
+                                unit: unit || 'ALL',
+                                product: product || 'BOTH',
+                                forceRefresh: forceRefresh !== false
+                            }, successCb, failCb);
+                        },
+                        previewTelegramReport: function (unit, product, forceRefresh) {
+                            executeApiCall('previewTelegramReport', {
                                 unit: unit || 'ALL',
                                 product: product || 'BOTH',
                                 forceRefresh: forceRefresh !== false
@@ -5125,7 +5132,7 @@
     </div>
 
     <div class="modal fade" id="telegramSendModal" tabindex="-1" aria-labelledby="telegramSendModalTitle" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered" style="max-width: 480px;">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable" style="max-width: 560px;">
             <div class="modal-content mata-modal-content border-0 shadow-lg rounded-4">
                 <div class="modal-header text-white py-3 px-4"
                     style="background: linear-gradient(135deg, #7E0025 0%, #A30030 100%); border-top-left-radius: 16px; border-top-right-radius: 16px;">
@@ -5155,7 +5162,7 @@
                     </div>
                     <div class="mb-3">
                         <label class="form-label small fw-bold text-muted" for="tgReportUnitSelect">Cakupan Unit</label>
-                        <select id="tgReportUnitSelect" class="form-select rounded-3">
+                        <select id="tgReportUnitSelect" class="form-select rounded-3" onchange="clearTelegramPreviewPanel()">
                             <option value="ALL">Semua Unit (All Unit)</option>
                             <option value="CC SEMARANG">CC SEMARANG</option>
                             <option value="CC BANDUNG">CC BANDUNG</option>
@@ -5167,10 +5174,23 @@
                         <i class="fa-solid fa-circle-info me-1" aria-hidden="true"></i>
                         Mengambil data terbaru dan mengirim langsung ke grup <strong>REPORT DASHBOARD MATA</strong> (<code>@agentmata_bot</code>).
                     </div>
+                    <div id="tgPreviewContainer" class="tg-preview-box d-none mt-3">
+                        <div class="tg-preview-head">
+                            <span class="small fw-bold text-muted"><i class="fa-regular fa-file-lines me-1" aria-hidden="true"></i>Preview Format Telegram</span>
+                            <button type="button" class="tg-preview-copy-btn d-none" id="btnCopyAllTelegramPreviews" onclick="copyAllTelegramPreviews(this)">
+                                <i class="fa-regular fa-copy me-1" aria-hidden="true"></i>Salin Semua
+                            </button>
+                        </div>
+                        <div id="tgPreviewList" class="d-flex flex-column gap-2"></div>
+                    </div>
                 </div>
-                <div class="modal-footer mata-modal-footer py-2.5 px-4 rounded-bottom-4">
-                    <button type="button" class="btn btn-light border px-4 fw-bold rounded-pill"
+                <div class="modal-footer mata-modal-footer py-2.5 px-4 rounded-bottom-4 gap-2">
+                    <button type="button" class="btn btn-light border px-3 fw-bold rounded-pill me-auto"
                         data-bs-dismiss="modal">Tutup</button>
+                    <button type="button" class="btn btn-outline-secondary px-3 fw-semibold rounded-pill"
+                        id="btnPreviewTelegramReport" onclick="loadTelegramReportPreview()" style="display:none;">
+                        <i class="fa-solid fa-eye me-1" aria-hidden="true"></i>Lihat Preview
+                    </button>
                     <button type="button" class="btn fw-bold text-white px-4 rounded-pill shadow-sm"
                         style="background: var(--btn-primary-gradient);" id="btnConfirmSendTelegram" onclick="submitTelegramReportSend()">
                         <i class="fa-solid fa-paper-plane me-2" aria-hidden="true"></i>Kirim ke Telegram
@@ -5590,6 +5610,8 @@
 
         let selectedTelegramProduct = 'BOTH';
         let isSendingTelegramReport = false;
+        let isLoadingTelegramPreview = false;
+        let latestTelegramPreviews = [];
 
         function setTelegramSendAlert(type, htmlContent) {
             const box = document.getElementById('tgSendStatusAlert');
@@ -5604,6 +5626,16 @@
             box.innerHTML = htmlContent;
         }
 
+        function clearTelegramPreviewPanel() {
+            latestTelegramPreviews = [];
+            const box = document.getElementById('tgPreviewContainer');
+            const list = document.getElementById('tgPreviewList');
+            const copyAllBtn = document.getElementById('btnCopyAllTelegramPreviews');
+            if (box) box.classList.add('d-none');
+            if (list) list.innerHTML = '';
+            if (copyAllBtn) copyAllBtn.classList.add('d-none');
+        }
+
         function selectTelegramProduct(product) {
             const norm = String(product || 'BOTH').toUpperCase();
             selectedTelegramProduct = (norm === 'FIXED' || norm === 'MOBILE') ? norm : 'BOTH';
@@ -5612,6 +5644,7 @@
                 btn.classList.toggle('is-active', isAct);
                 btn.setAttribute('aria-pressed', isAct ? 'true' : 'false');
             });
+            clearTelegramPreviewPanel();
         }
 
         function openTelegramReportModal() {
@@ -5623,6 +5656,7 @@
                 if (overlay) overlay.classList.remove('show');
             }
             setTelegramSendAlert(null, '');
+            clearTelegramPreviewPanel();
             selectTelegramProduct('BOTH');
             const unitSel = document.getElementById('tgReportUnitSelect');
             if (unitSel) unitSel.value = 'ALL';
@@ -5631,10 +5665,139 @@
                 btn.disabled = false;
                 btn.innerHTML = '<i class="fa-solid fa-paper-plane me-2" aria-hidden="true"></i>Kirim ke Telegram';
             }
+            const previewBtn = document.getElementById('btnPreviewTelegramReport');
+            if (previewBtn) {
+                previewBtn.style.display = (currentUserRole === 'superadmin') ? 'inline-flex' : 'none';
+                previewBtn.disabled = false;
+                previewBtn.innerHTML = '<i class="fa-solid fa-eye me-1" aria-hidden="true"></i>Lihat Preview';
+            }
             const modalEl = document.getElementById('telegramSendModal');
             if (modalEl && typeof bootstrap !== 'undefined' && bootstrap.Modal) {
                 bootstrap.Modal.getOrCreateInstance(modalEl).show();
             }
+        }
+
+        function copyTextToClipboardSafe(text) {
+            if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+                return navigator.clipboard.writeText(text).catch(() => fallbackCopyText(text));
+            }
+            return fallbackCopyText(text);
+        }
+
+        function fallbackCopyText(text) {
+            return new Promise((resolve, reject) => {
+                try {
+                    const ta = document.createElement('textarea');
+                    ta.value = text;
+                    ta.setAttribute('readonly', '');
+                    ta.style.position = 'fixed';
+                    ta.style.left = '-9999px';
+                    document.body.appendChild(ta);
+                    ta.select();
+                    const ok = document.execCommand('copy');
+                    document.body.removeChild(ta);
+                    if (ok) resolve();
+                    else reject(new Error('copy command failed'));
+                } catch (e) {
+                    reject(e);
+                }
+            });
+        }
+
+        function flashCopyBtn(btnEl, defaultHtml) {
+            if (!btnEl) return;
+            btnEl.innerHTML = '<i class="fa-solid fa-check me-1" aria-hidden="true"></i>Tersalin!';
+            btnEl.classList.add('is-copied');
+            setTimeout(() => {
+                btnEl.innerHTML = defaultHtml;
+                btnEl.classList.remove('is-copied');
+            }, 2000);
+        }
+
+        function copyTelegramPreviewItem(idx, btnEl) {
+            const item = latestTelegramPreviews[idx];
+            if (!item || !item.plain_text) return;
+            copyTextToClipboardSafe(item.plain_text).then(() => {
+                flashCopyBtn(btnEl, '<i class="fa-regular fa-copy me-1" aria-hidden="true"></i>Salin');
+            }).catch(() => {
+                alert('Gagal menyalin otomatis. Silakan blok teks pada kotak preview lalu tekan Ctrl+C.');
+            });
+        }
+
+        function copyAllTelegramPreviews(btnEl) {
+            if (!latestTelegramPreviews.length) return;
+            const joined = latestTelegramPreviews.map(item => item.plain_text || '').filter(Boolean).join('\n\n\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n');
+            copyTextToClipboardSafe(joined).then(() => {
+                flashCopyBtn(btnEl, '<i class="fa-regular fa-copy me-1" aria-hidden="true"></i>Salin Semua');
+            }).catch(() => {
+                alert('Gagal menyalin otomatis. Silakan blok teks pada kotak preview lalu tekan Ctrl+C.');
+            });
+        }
+
+        function loadTelegramReportPreview() {
+            if (currentUserRole !== 'superadmin' || isLoadingTelegramPreview || isSendingTelegramReport) return;
+            const unitSel = document.getElementById('tgReportUnitSelect');
+            const unit = unitSel ? unitSel.value : 'ALL';
+            const product = selectedTelegramProduct || 'BOTH';
+            const previewBtn = document.getElementById('btnPreviewTelegramReport');
+
+            isLoadingTelegramPreview = true;
+            if (previewBtn) {
+                previewBtn.disabled = true;
+                previewBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Memuat...';
+            }
+            setTelegramSendAlert('info', '<i class="fa-solid fa-spinner fa-spin me-2" aria-hidden="true"></i>Memuat preview laporan terbaru (tidak dikirim ke Telegram)...');
+
+            const resetPreviewBtn = () => {
+                isLoadingTelegramPreview = false;
+                if (previewBtn) {
+                    previewBtn.disabled = false;
+                    previewBtn.innerHTML = '<i class="fa-solid fa-eye me-1" aria-hidden="true"></i>Lihat Preview';
+                }
+            };
+
+            const escapeTgText = (str) => String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+            google.script.run
+                .withSuccessHandler(function (res) {
+                    resetPreviewBtn();
+                    if (res && res.success && Array.isArray(res.previews) && res.previews.length > 0) {
+                        latestTelegramPreviews = res.previews;
+                        const box = document.getElementById('tgPreviewContainer');
+                        const list = document.getElementById('tgPreviewList');
+                        const copyAllBtn = document.getElementById('btnCopyAllTelegramPreviews');
+                        if (list) {
+                            list.innerHTML = res.previews.map((item, idx) => {
+                                const pLabel = item.product === 'MOBILE' ? 'MOBILE' : 'FIXED';
+                                const uLabel = item.unit === 'ALL' ? 'ALL UNIT' : item.unit;
+                                return `
+                                  <div class="tg-preview-card">
+                                    <div class="tg-preview-card-head">
+                                      <span class="tg-preview-badge">${escapeTgText(pLabel)} &bull; ${escapeTgText(uLabel)}</span>
+                                      <button type="button" class="tg-preview-copy-btn" onclick="copyTelegramPreviewItem(${idx}, this)">
+                                        <i class="fa-regular fa-copy me-1" aria-hidden="true"></i>Salin
+                                      </button>
+                                    </div>
+                                    <pre class="tg-preview-pre">${escapeTgText(item.plain_text || '')}</pre>
+                                  </div>`;
+                            }).join('');
+                        }
+                        if (copyAllBtn) copyAllBtn.classList.toggle('d-none', res.previews.length <= 1);
+                        if (box) box.classList.remove('d-none');
+                        setTelegramSendAlert('success', '<i class="fa-solid fa-circle-check me-2" aria-hidden="true"></i>Preview siap dilihat dan disalin (<strong>belum dikirim</strong> ke Telegram).');
+                    } else {
+                        clearTelegramPreviewPanel();
+                        const errMsg = (res && res.error) ? escapeTgText(res.error) : 'Gagal memuat preview laporan Telegram.';
+                        setTelegramSendAlert('error', `<i class="fa-solid fa-triangle-exclamation me-2" aria-hidden="true"></i>${errMsg}`);
+                    }
+                })
+                .withFailureHandler(function (err) {
+                    resetPreviewBtn();
+                    clearTelegramPreviewPanel();
+                    const errMsg = (err && err.message) ? escapeTgText(err.message) : 'Koneksi ke server gagal.';
+                    setTelegramSendAlert('error', `<i class="fa-solid fa-triangle-exclamation me-2" aria-hidden="true"></i>${errMsg}`);
+                })
+                .previewTelegramReport(unit, product, true);
         }
 
         function submitTelegramReportSend() {

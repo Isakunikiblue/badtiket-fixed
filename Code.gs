@@ -93,6 +93,13 @@ function doGet(e) {
     if (action === 'sendTelegramReport') {
       return jsonOut(generateTelegramMtdReport(params.unit || '', params.product || ''));
     }
+    if (action === 'previewTelegramReport') {
+      return jsonOut(previewTelegramMtdReport(
+        params.requester || params.requesterUsername || 'superadmin',
+        params.unit || 'ALL',
+        params.product || 'BOTH'
+      ));
+    }
 
     // Uji coba koneksi bot Telegram
     if (action === 'testTelegram') {
@@ -1354,6 +1361,65 @@ function generateTelegramMtdReport(unitFilter, productFilter) {
   }
 
   return sendRes;
+}
+
+/**
+ * Ekstrak teks polos siap copy-paste dari HTML Telegram (<pre><code class="language-text">...</code></pre>)
+ */
+function extractTelegramPlainText_(htmlText) {
+  const raw = String(htmlText || '');
+  const m = raw.match(/<pre><code class="language-text">([\s\S]*?)<\/code><\/pre>/i);
+  const inner = m ? m[1] : raw.replace(/<[^>]+>/g, '');
+  const unescaped = inner
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+  return unescaped + '\n\n\ud83d\udd17 https://dashboard-mata.vercel.app';
+}
+
+/**
+ * Preview format laporan Telegram (FIXED, MOBILE, atau BOTH) tanpa mengirim ke Telegram -- khusus Superadmin
+ */
+function previewTelegramMtdReport(requesterUsername, unitFilter, productFilter) {
+  try {
+    const users = getUsersRaw_();
+    const reqLc = String(requesterUsername || '').trim().toLowerCase();
+    const requester = users.find(u => u.username.toLowerCase() === reqLc && u.status === 'aktif');
+    if (!requester || requester.role !== 'superadmin') {
+      return { success: false, error: 'Akses ditolak. Hanya superadmin yang dapat melihat preview laporan Telegram.' };
+    }
+
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const tz = Session.getScriptTimeZone();
+    const sortAlphaNum = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
+    const sheetFixed = ss.getSheetByName('Data');
+    const sheetMobile = ss.getSheetByName('Data2');
+    const fixedRecs = sheetFixed ? extractSheetRecords_(sheetFixed, tz, sortAlphaNum).rawRecords : [];
+    const mobileRecs = sheetMobile ? extractSheetRecords_(sheetMobile, tz, sortAlphaNum).rawRecords : [];
+
+    const views = getAllTelegramUnitViews_(fixedRecs, mobileRecs);
+    const normUnit = (typeof unitFilter === 'string' && unitFilter.trim() !== '') ? unitFilter.trim().toUpperCase() : 'ALL';
+    const normProd = (typeof productFilter === 'string' && productFilter.trim() !== '') ? productFilter.trim().toUpperCase() : 'BOTH';
+    const targets = (normProd === 'BOTH' || normProd === 'ALL')
+      ? ['FIXED', 'MOBILE']
+      : (normProd === 'MOBILE' ? ['MOBILE'] : ['FIXED']);
+
+    const previews = targets.map(function(p) {
+      const resolvedUnit = views[p + ':' + normUnit] ? normUnit : 'ALL';
+      const view = views[p + ':' + resolvedUnit];
+      return {
+        product: p,
+        unit: resolvedUnit,
+        html: view.text,
+        plain_text: extractTelegramPlainText_(view.text)
+      };
+    });
+
+    return { success: true, previews: previews };
+  } catch (error) {
+    Logger.log('Error previewTelegramMtdReport: ' + error.toString());
+    return { success: false, error: error.toString() };
+  }
 }
 
 /**

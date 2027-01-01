@@ -177,6 +177,16 @@ class GasBridgeController extends Controller
                         : true;
                     return response()->json($this->sendTelegramMtdReport($unit, $product, $forceRefresh));
 
+                case 'previewTelegramReport':
+                    if ($methodDenied = $this->requirePostMethod($request)) return $methodDenied;
+                    if ($denied = $this->requireSuperadmin()) return $denied;
+                    $unit = (string) ($params['unit'] ?? ($params['args_array'][0] ?? 'ALL'));
+                    $product = (string) ($params['product'] ?? ($params['args_array'][1] ?? 'BOTH'));
+                    $forceRefresh = array_key_exists('forceRefresh', $params)
+                        ? filter_var($params['forceRefresh'], FILTER_VALIDATE_BOOLEAN)
+                        : true;
+                    return response()->json($this->previewTelegramMtdReport($unit, $product, $forceRefresh));
+
                 case 'setupTelegramWebhook':
                     if ($methodDenied = $this->requirePostMethod($request)) return $methodDenied;
                     if ($denied = $this->requireSuperadmin()) return $denied;
@@ -1881,6 +1891,55 @@ class GasBridgeController extends Controller
             'sent' => $sent,
             'message_id' => $sent[0]['message_id'] ?? null,
             'error' => $allOk ? null : implode(' | ', $errors),
+        ];
+    }
+
+    /**
+     * Ekstrak teks polos siap copy-paste dari format HTML Telegram
+     */
+    protected function extractTelegramPlainText(string $htmlText): string
+    {
+        if (preg_match('/<pre><code class="language-text">([\s\S]*?)<\/code><\/pre>/i', $htmlText, $m)) {
+            $inner = $m[1];
+        } else {
+            $inner = strip_tags($htmlText);
+        }
+        $decoded = html_entity_decode($inner, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        return $decoded . "\n\n🔗 https://dashboard-mata.vercel.app";
+    }
+
+    /**
+     * Preview format laporan Telegram (FIXED, MOBILE, atau BOTH) tanpa mengirim ke Telegram (khusus Superadmin)
+     */
+    protected function previewTelegramMtdReport(string $unitFilter = 'ALL', string $productFilter = 'BOTH', bool $forceRefresh = true): array
+    {
+        $canonicalUnits = ['CC SEMARANG', 'CC BANDUNG', 'ECARE SEMARANG', 'ECARE BANDUNG'];
+        $normUnit = strtoupper(trim($unitFilter ?: 'ALL'));
+        $activeUnit = in_array($normUnit, $canonicalUnits, true) ? $normUnit : 'ALL';
+
+        $normProd = strtoupper(trim($productFilter ?: 'BOTH'));
+        if ($normProd === 'BOTH' || $normProd === 'ALL') {
+            $targets = ['FIXED', 'MOBILE'];
+        } elseif ($normProd === 'MOBILE') {
+            $targets = ['MOBILE'];
+        } else {
+            $targets = ['FIXED'];
+        }
+
+        $previews = [];
+        foreach ($targets as $idx => $prod) {
+            $built = $this->buildTelegramReportPayload($activeUnit, $idx === 0 ? $forceRefresh : false, $prod);
+            $previews[] = [
+                'product' => $prod,
+                'unit' => $activeUnit,
+                'html' => $built['text'],
+                'plain_text' => $this->extractTelegramPlainText($built['text']),
+            ];
+        }
+
+        return [
+            'success' => true,
+            'previews' => $previews,
         ];
     }
 

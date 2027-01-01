@@ -721,3 +721,83 @@
   border: 1px solid rgba(139, 26, 58, 0.22);
   white-space: nowrap;
 }
+
+/* Superadmin Telegram Report Preview & Copy Cards */
+.tg-preview-box {
+  border-top: 1px dashed var(--line-strong);
+  padding-top: 12px;
+}
+
+.tg-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.tg-preview-card {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-soft);
+  overflow: hidden;
+}
+
+.tg-preview-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  background: var(--surface-muted);
+  border-bottom: 1px solid var(--line);
+}
+
+.tg-preview-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--maroon);
+  letter-spacing: 0.02em;
+}
+
+.tg-preview-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  transition: all var(--dur-hover) var(--ease-ui);
+}
+
+.tg-preview-copy-btn:hover {
+  border-color: var(--maroon);
+  color: var(--maroon);
+}
+
+.tg-preview-copy-btn.is-copied {
+  border-color: var(--ok, #0D9488);
+  color: var(--ok, #0D9488);
+  background: rgba(13, 148, 136, 0.08);
+}
+
+.tg-preview-pre {
+  margin: 0;
+  padding: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 0.74rem;
+  line-height: 1.48;
+  color: var(--ink);
+  background: transparent;
+  white-space: pre;
+  overflow-x: auto;
+  max-height: 290px;
+  overflow-y: auto;
+  user-select: text;
+  -webkit-user-select: text;
+}
